@@ -1591,7 +1591,18 @@ _SESSION_QUALIFIERS = frozenset({
 _LDAP_HINTS = frozenset({
     "DirContext", "InitialDirContext", "LdapContext",
     "javax.naming", "NamingEnumeration",
+    "com.unboundid.ldap", "org.springframework.ldap", "LDAPConnection", "LdapTemplate",
 })
+# UnboundID Filter factories that take a value as data (escaped); only Filter.create(String) parses raw text.
+_LDAP_SAFE_FILTER_FACTORIES = frozenset({
+    "createEqualityFilter", "createSubstringFilter", "createGreaterOrEqualFilter",
+    "createLessOrEqualFilter", "createPresenceFilter", "createApproximateMatchFilter",
+})
+_LDAP_AUTH_PATH_WORDS = ("admin", "login", "auth", "private", "internal", "secure", "manage", "account", "user")
+_JAXB_HARDENING_MARKERS = (
+    "isSupportingExternalEntities", "SUPPORT_DTD", "FEATURE_SECURE_PROCESSING", "ACCESS_EXTERNAL_DTD",
+    "disallow-doctype-decl", "external-general-entities", "IS_SUPPORTING_EXTERNAL_ENTITIES",
+)
 
 _LDAP_SEARCH_METHODS = frozenset({"search", "lookup", "bind", "getAttributes"})
 
@@ -5921,6 +5932,55 @@ class JavaASTAnalyzer(BaseAnalyzer):
         except Exception:
             pass
 
+        # ── JAXB Unmarshaller XXE: unmarshal(<request data>) on a parser that is not hardened ──
+        try:
+            if "Unmarshaller" in content and not any(m in content for m in _JAXB_HARDENING_MARKERS):
+                _jx_vars = {d.name for _, lv in tree.filter(jt.LocalVariableDeclaration)
+                            if _type_name(lv.type) == "Unmarshaller" for d in lv.declarators}
+                _jx_vars |= {d.name for _, fd in tree.filter(jt.FieldDeclaration)
+                             if _type_name(fd.type) == "Unmarshaller" for d in fd.declarators}
+                for _, node in tree.filter(jt.MethodInvocation):
+                    if node.member != "unmarshal" or not node.arguments:
+                        continue
+                    _xl = _node_line(node)
+                    if not _xl or _xl in dead_lines:
+                        continue
+                    _xq = str(node.qualifier or "")
+                    if not (_xq in _jx_vars or "createUnmarshaller" in _xq):
+                        continue
+                    if _is_tainted(node.arguments[0], _eff_tainted(_xl)):
+                        _add(node, VulnType.XXE, Severity.HIGH, "JAST-XXE-002",
+                             "JAXB Unmarshaller.unmarshal() on request data without a hardened XML parser — XXE; "
+                             "unmarshal from a SAXSource/XMLStreamReader built with DTDs and external entities disabled",
+                             line_override=_xl)
+        except Exception:
+            pass
+
+        # ── Path-based authorization on getRequestURI() (not normalised: ;jsessionid, //, /./, encoded dots) ──
+        try:
+            if "getRequestURI" in content:
+                _uri_vars = {d.name for _, lv in tree.filter(jt.LocalVariableDeclaration) for d in lv.declarators
+                             if isinstance(d.initializer, jt.MethodInvocation) and d.initializer.member == "getRequestURI"}
+                for _, ifs in tree.filter(jt.IfStatement):
+                    _il = _node_line(ifs.condition) if ifs.condition is not None else 0
+                    for _, n in ifs.condition.filter(jt.MethodInvocation):
+                        _cands = [n] + [x for x in (n.selectors or ()) if isinstance(x, jt.MethodInvocation)]
+                        _is_uri = (n.member == "getRequestURI" or str(n.qualifier or "") in _uri_vars)
+                        if not _is_uri:
+                            continue
+                        for c in _cands:
+                            if c.member in ("startsWith", "equals", "endsWith", "contains", "matches", "equalsIgnoreCase")                                     and c.arguments and isinstance(c.arguments[0], jt.Literal):
+                                _lit = str(c.arguments[0].value).strip('"').lower()
+                                if _lit.startswith("/") and any(w in _lit for w in _LDAP_AUTH_PATH_WORDS):
+                                    _ln2 = _node_line(n) or _il
+                                    if _ln2 and _ln2 not in dead_lines:
+                                        _add(n, VulnType.MISSING_AUTHORIZATION, Severity.LOW, "JAST-AUTH-URI-001",
+                                             "access decision based on getRequestURI() — the raw URI is not normalised "
+                                             "(path parameters, //, encoded segments); match on getServletPath() or a "
+                                             "framework security rule instead", line_override=_ln2)
+        except Exception:
+            pass
+
         # ── LDAP injection ────────────────────────────────────────────────────
         # Only check when the file actually uses javax.naming / DirContext APIs
         _is_ldap_file = any(hint in content for hint in _LDAP_HINTS)
@@ -5932,6 +5992,8 @@ class JavaASTAnalyzer(BaseAnalyzer):
                     if node.member not in _LDAP_SEARCH_METHODS:
                         continue
                     for arg in (node.arguments or []):
+                        if isinstance(arg, jt.MethodInvocation) and arg.member in _LDAP_SAFE_FILTER_FACTORIES:
+                            continue
                         if _is_tainted(arg, _eff_tainted(node)):
                             _add(node, VulnType.LDAP_INJECTION, Severity.HIGH, "JAST-LDAP-001",
                                  f".{node.member}() with user-controlled argument — "

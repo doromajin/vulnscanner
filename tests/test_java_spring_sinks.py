@@ -93,3 +93,59 @@ def test_3xx_location_fixed_prefix_builder_and_servlet_form():
            "    String url = request.getParameter(\"url\");\n    response.setStatus(HttpServletResponse.SC_MOVED_PERMANENTLY);\n"
            "    response.setHeader(\"Location\", url);\n  }\n}\n")
     assert "JAST-REDIRECT-002" in [f.rule_id for f in JavaASTAnalyzer().analyze("S.java", src)]
+
+
+# ── 3. Sink gaps: JdbcTemplate, JAXB/StAX XXE, LDAP filters, getRequestURI ───
+_H3 = ("import javax.servlet.http.*;\nimport org.springframework.web.bind.annotation.*;\n"
+       "import org.springframework.jdbc.core.*;\nimport javax.xml.bind.*;\nimport javax.xml.stream.*;\n"
+       "import javax.naming.directory.*;\nimport com.unboundid.ldap.sdk.*;\nimport java.io.*;\n")
+
+
+def _r3(body: str, params: str = "@RequestParam String name") -> set:
+    src = (_H3 + "@RestController\npublic class C {\n JdbcTemplate jdbcTemplate;\n @GetMapping(\"/x\")\n"
+           f" public String h({params}) throws Exception {{\n" + body.replace(";; ", ";\n ") + "\n return \"\";\n }\n}\n")
+    return {f.rule_id for f in JavaASTAnalyzer().analyze("A.java", src)}
+
+
+def test_jdbctemplate_concat_tp_fp():
+    assert "JAST-SQL-001" in _r3('jdbcTemplate.query("select * from t where a=\'" + name + "\'", (rs, i) -> rs.getString(1));')
+    assert "JAST-SQL-001" in _r3('jdbcTemplate.queryForObject("select 1 from t where a=\'" + name + "\'", Integer.class);')
+    assert "JAST-SQL-001" in _r3('jdbcTemplate.update("delete from t where a=\'" + name + "\'");')
+    assert "JAST-SQL-001" not in _r3('jdbcTemplate.query("select * from t where a=?", (rs, i) -> rs.getString(1), name);')
+
+
+def test_jaxb_unmarshal_xxe_tp_fp():
+    tp = 'Unmarshaller u = JAXBContext.newInstance(C.class).createUnmarshaller();; u.unmarshal(new StringReader(name));'
+    assert "JAST-XXE-002" in _r3(tp)
+    hardened = ('XMLInputFactory f = XMLInputFactory.newInstance();; f.setProperty(XMLInputFactory.SUPPORT_DTD, false);; '
+                'XMLStreamReader r = f.createXMLStreamReader(new StringReader(name));; '
+                'Unmarshaller u = JAXBContext.newInstance(C.class).createUnmarshaller();; u.unmarshal(r);')
+    assert "JAST-XXE-002" not in _r3(hardened)
+    assert "JAST-XXE-002" not in _r3('Unmarshaller u = JAXBContext.newInstance(C.class).createUnmarshaller();; u.unmarshal(new File("/etc/app/fixed.xml"));')
+
+
+def test_stax_factory_xxe_tp_fp():
+    assert "JAST-XXE-001" in _r3('XMLInputFactory f = XMLInputFactory.newInstance();; XMLStreamReader r = f.createXMLStreamReader(new StringReader(name));')
+    assert "JAST-XXE-001" not in _r3('XMLInputFactory f = XMLInputFactory.newInstance();; f.setProperty(XMLInputFactory.SUPPORT_DTD, false);; '
+                                     'XMLStreamReader r = f.createXMLStreamReader(new StringReader(name));')
+
+
+def test_ldap_filter_tp_fp():
+    assert "JAST-LDAP-001" in _r3('LDAPConnection c = null;; c.search("dc=x", SearchScope.SUB, "(uid=" + name + ")");')
+    assert "JAST-LDAP-001" in _r3('LDAPConnection c = null;; c.search("dc=x", SearchScope.SUB, Filter.create("(uid=" + name + ")"));')
+    assert "JAST-LDAP-001" in _r3('DirContext ctx = null;; ctx.search("dc=x", "(uid=" + name + ")", new SearchControls());')
+    assert "JAST-LDAP-001" not in _r3('LDAPConnection c = null;; c.search("dc=x", SearchScope.SUB, Filter.createEqualityFilter("uid", name));')
+
+
+def test_cookie_from_request_value():
+    assert "JAST-HEADER-001" in _r3('Cookie k = new Cookie("a", name);;')
+    assert "JAST-HEADER-001" not in _r3('Cookie k = new Cookie("a", "const");;')
+
+
+def test_request_uri_path_authorization():
+    p = "@RequestParam String name, HttpServletRequest request"
+    assert "JAST-AUTH-URI-001" in _r3('if (request.getRequestURI().startsWith("/admin")) { return "no"; }', p)
+    assert "JAST-AUTH-URI-001" in _r3('String uri = request.getRequestURI();; if (uri.equals("/internal/status")) { return "no"; }', p)
+    assert "JAST-AUTH-URI-001" not in _r3('if (request.getServletPath().startsWith("/admin")) { return "no"; }', p)
+    assert "JAST-AUTH-URI-001" not in _r3('if (request.getRequestURI().startsWith("/static")) { return "no"; }', p)
+    assert "JAST-AUTH-URI-001" not in _r3('log(request.getRequestURI());', p)
