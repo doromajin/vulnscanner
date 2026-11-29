@@ -95,6 +95,8 @@ class JavaCrossFileCtx:
     static_consumer_sinks: dict = field(default_factory=dict)
     # method names whose every declaration is a validate-and-return helper (result is clean)
     sanitizing_methods: set = field(default_factory=set)
+    # method names that resolve a host name through DNS (directly or via callees)
+    dns_resolving_methods: set = field(default_factory=set)
 
 
 _java_cf_local = threading.local()
@@ -138,6 +140,28 @@ def build_java_cross_file_context(all_contents: dict[str, str]) -> JavaCrossFile
         except Exception:
             pass
     _san_all -= _san_bad
+
+    # Methods that resolve host names (InetAddress.getByName ...), transitively through callers.
+    _dns_names: set = set()
+    _dns_calls: dict = {}
+    for _dn_tree, _dn_fp in parsed_trees:
+        try:
+            for _, _dn_m in _dn_tree.filter(jt.MethodDeclaration):
+                _callees = set()
+                for _, _dn_c in _dn_m.filter(jt.MethodInvocation):
+                    if (_dn_c.member in ("getByName", "getAllByName")
+                            and str(_dn_c.qualifier or "").endswith("InetAddress")):
+                        _dns_names.add(_dn_m.name)
+                    elif _dn_c.member:
+                        _callees.add(_dn_c.member)
+                _dns_calls.setdefault(_dn_m.name, set()).update(_callees)
+        except Exception:
+            pass
+    for _ in range(6):
+        _dn_new = {n for n, cs in _dns_calls.items() if n not in _dns_names and cs & _dns_names}
+        if not _dn_new:
+            break
+        _dns_names |= _dn_new
 
     # Build a name → [MethodDeclaration, ...] map for fixed-point propagation below.
     method_nodes: dict[str, list] = {}
@@ -913,6 +937,7 @@ def build_java_cross_file_context(all_contents: dict[str, str]) -> JavaCrossFile
         tainted_static_fields=tainted_static_fields,
         static_consumer_sinks=static_consumer_sinks,
         sanitizing_methods=_san_all,
+        dns_resolving_methods=_dns_names,
     )
 
 
@@ -3921,6 +3946,10 @@ _VALIDATOR_VALUE_NAME_RE = re.compile(r"(?i)(sanitiz|filter|escape|clean|strip|n
 _VALIDATOR_VOID_NAME_RE = re.compile(r"(?i)^(check|valid|verify|assert|ensure|require)")
 
 
+_DNS_TTL_ZERO_RE = re.compile(
+    r"networkaddress\.cache\.(?:negative\.)?ttl[\"'\s,]+[\"']?0[\"']?\s*\)")
+
+
 def _is_validator_method(m) -> bool:
     """True for check*/is*/valid*/safe*/filter*/sanitize* methods that are not request handlers."""
     try:
@@ -4119,7 +4148,25 @@ def _guard_reject_vars(term) -> "set[str]":
     return set()
 
 
+def _dns_ttl_zero_voids(call) -> bool:
+    """A name/IP check that resolves DNS is no guard when the file disables the JVM DNS cache.
+
+    With a zero TTL the fetch resolves the host name again after the check passed (DNS rebinding),
+    so the check and the use can see different addresses.  Library checks we cannot see into are
+    treated like resolving ones only when no repo method of that name exists.
+    """
+    if not getattr(_java_cf_local, "ttl_zero", False):
+        return False
+    ctx = getattr(_java_cf_local, "ctx", None)
+    known = getattr(ctx, "remote_methods", None) or {}
+    dns = getattr(ctx, "dns_resolving_methods", None) or ()
+    names = [call.member] + [s.member for s in (call.selectors or ()) if isinstance(s, jt.MethodInvocation)]
+    return any(n in dns or (n not in known and n not in _GUARD_STR_METHODS) for n in names if n)
+
+
 def _guard_pred_kind(call) -> "str | None":
+    if _dns_ttl_zero_voids(call):
+        return None
     names = [call.member] + [s.member for s in (call.selectors or ())
                              if isinstance(s, jt.MethodInvocation)]
     if any(_GUARD_UNSAFE_NAME_RE.search(n or "") for n in names):
@@ -4239,6 +4286,7 @@ class JavaASTAnalyzer(BaseAnalyzer):
         lines = content.splitlines()
         _props = _load_properties_files(file_path)
         _java_cf_local.file_san = _sanitizing_names(tree)
+        _java_cf_local.ttl_zero = bool(_DNS_TTL_ZERO_RE.search(content))
         tainted, list_tainted_vars, dead_lines, tainted_raw = _collect_tainted(tree)
         # Remove format-validated variables (guarded by early-exit if-throw/return).
         # These are provably safe after the guard; keeping them in tainted causes FP.

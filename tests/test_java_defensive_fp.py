@@ -156,3 +156,45 @@ def test_null_initialised_variable_assigned_from_request_stays_tainted():
             "    }\n"
             "    logger.info(\"nick \" + nick);\n    return \"\";\n  }\n")
     assert "JAST-LOG-001" in _ids(_one(body))
+
+
+# ── 4. check-then-fetch with the JVM DNS cache disabled (rebinding window) ─────
+
+_DNS_CHECK = (
+    "import java.net.InetAddress;\npublic class Net {\n"
+    "  public static boolean isInternalByUrl(String url) throws Exception {\n"
+    "    String host = new java.net.URI(url).getHost();\n"
+    "    InetAddress a = InetAddress.getByName(host);\n"
+    "    return a.isSiteLocalAddress() || a.isLoopbackAddress();\n"
+    "  }\n"
+    "  public static boolean checkUrl(String url) throws Exception { return !isInternalByUrl(url); }\n}\n")
+
+
+def _fetch(ttl: str, other: str = "") -> str:
+    return ("import cn.hutool.http.HttpUtil;\nimport org.springframework.web.bind.annotation.*;\n"
+            "public class F {\n  @GetMapping(\"/f\")\n  public String f(String url) throws Exception {\n"
+            f"{ttl}"
+            "    if (!Net.checkUrl(url)) { return \"no\"; }\n"
+            "    return HttpUtil.get(url);\n  }\n" + other + "}\n")
+
+
+_TTL0 = "    java.security.Security.setProperty(\"networkaddress.cache.negative.ttl\", \"0\");\n"
+
+
+def test_dns_check_with_zero_ttl_is_not_a_guard():
+    res = _rules_multi({"Net.java": _DNS_CHECK, "F.java": _fetch(_TTL0)}, "F.java")
+    assert "JAST-SSRF-002" in _ids(res)
+
+
+def test_dns_check_with_default_cache_still_a_guard():
+    res = _rules_multi({"Net.java": _DNS_CHECK, "F.java": _fetch("")}, "F.java")
+    assert "JAST-SSRF-002" not in _ids(res)
+
+
+def test_guard_on_a_different_value_does_not_protect():
+    f = ("import cn.hutool.http.HttpUtil;\nimport org.springframework.web.bind.annotation.*;\n"
+         "public class F {\n  @GetMapping(\"/f\")\n  public String f(String url, String other) throws Exception {\n"
+         "    if (!Net.checkUrl(other)) { return \"no\"; }\n"
+         "    return HttpUtil.get(url);\n  }\n}\n")
+    res = _rules_multi({"Net.java": _DNS_CHECK, "F.java": f}, "F.java")
+    assert "JAST-SSRF-002" in _ids(res)
