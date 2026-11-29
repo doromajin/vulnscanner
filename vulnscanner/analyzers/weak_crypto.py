@@ -53,7 +53,7 @@ _RULES = [
             re.IGNORECASE,
         ),
         "MD5/SHA1 is not a password hashing function — use password_hash() with PASSWORD_BCRYPT/ARGON2",
-        Severity.CRITICAL, _WC, (".php",),
+        Severity.HIGH, _WC, (".php",),
     ),
     # MD5/SHA1 for password hashing (Python: hashlib.md5(password...))
     (

@@ -22,7 +22,7 @@ except ImportError:
     _HAS_JAVALANG = False
 
 from vulnscanner.analyzers.base import BaseAnalyzer
-from vulnscanner.analyzers.java_xxe import factory_var as _xxe_factory_var, is_hardened as _xxe_is_hardened, method_region as _xxe_method_region
+from vulnscanner.analyzers.java_xxe import factory_var as _xxe_factory_var, is_hardened as _xxe_is_hardened, method_region as _xxe_method_region, parses_only_trusted_resource as _xxe_trusted_resource
 from vulnscanner.models import Finding, Severity, VulnType
 
 
@@ -1387,6 +1387,152 @@ def _rest_xss_direct(expr, tainted) -> bool:
     return _is_tainted(expr, tainted)
 
 
+_LOCAL_REFLECT_MEMBERS = _STRING_PASSTHROUGH | frozenset({
+    "toString", "getValue", "getKey", "get", "values", "entrySet", "keySet",
+})
+_LOCAL_COLLECT_MEMBERS = frozenset({"append", "insert", "add", "addAll", "put", "putAll", "write", "print", "println"})
+
+
+def _local_reflects(e, ts) -> bool:
+    """Does expression e carry request data, judged only from the method-local tainted set ts (a sanitizer or
+    JSON serializer call on the path ends the taint)?"""
+    if e is None or isinstance(e, jt.Literal):
+        return False
+    if isinstance(e, jt.BinaryOperation):
+        return e.operator == "+" and (_local_reflects(e.operandl, ts) or _local_reflects(e.operandr, ts))
+    if isinstance(e, jt.TernaryExpression):
+        return _local_reflects(e.if_true, ts) or _local_reflects(e.if_false, ts)
+    if isinstance(e, jt.Cast):
+        return _local_reflects(e.expression, ts)
+    if isinstance(e, jt.MemberReference):
+        return (str(e.qualifier or "").split(".")[0] or e.member) in ts
+    if isinstance(e, jt.MethodInvocation):
+        if e.member in _XSS_SANITIZER_METHODS or e.member in _JSON_PRODUCERS:
+            return False
+        if _is_request_source(e):
+            return e.member not in ("getRemoteAddr", "getRemotePort", "getMethod")
+        q = str(e.qualifier or "").split(".")[0]
+        if e.member in _LOCAL_REFLECT_MEMBERS and q and q in ts:
+            return True
+        if e.member in _STRING_PASSTHROUGH and any(_local_reflects(a, ts) for a in (e.arguments or ())):
+            return True
+        return False
+    return False
+
+
+def _method_local_reflect_set(meth, seed) -> set:
+    """Method-scoped forward pass: names that hold request data, starting from the tainted parameters."""
+    ts = set(seed)
+    for _, n in meth:
+        if not isinstance(n, (jt.LocalVariableDeclaration, jt.StatementExpression, jt.EnhancedForControl)):
+            continue
+        if isinstance(n, jt.LocalVariableDeclaration):
+            for d in n.declarators:
+                if d.initializer is not None and _local_reflects(d.initializer, ts):
+                    ts.add(d.name)
+                else:
+                    ts.discard(d.name)
+        elif isinstance(n, jt.EnhancedForControl):
+            if _local_reflects(n.iterable, ts):
+                for d in getattr(n.var, "declarators", ()) or ():
+                    ts.add(d.name)
+        else:
+            x = n.expression
+            if isinstance(x, jt.Assignment) and isinstance(x.expressionl, jt.MemberReference)                     and not x.expressionl.qualifier:
+                if _local_reflects(x.value, ts) or (x.type != "=" and x.expressionl.member in ts):
+                    ts.add(x.expressionl.member)
+            elif isinstance(x, jt.MethodInvocation) and x.member in _LOCAL_COLLECT_MEMBERS and x.qualifier:
+                if any(_local_reflects(a, ts) for a in (x.arguments or ())):
+                    ts.add(str(x.qualifier).split(".")[0])
+                for sel in (x.selectors or ()):
+                    if isinstance(sel, jt.MethodInvocation) and sel.member in _LOCAL_COLLECT_MEMBERS                             and any(_local_reflects(a, ts) for a in (sel.arguments or ())):
+                        ts.add(str(x.qualifier).split(".")[0])
+    return ts
+
+
+_REDIRECT_STATUS_NAMES = frozenset({
+    "FOUND", "MOVED_PERMANENTLY", "MOVED_TEMPORARILY", "SEE_OTHER", "TEMPORARY_REDIRECT", "PERMANENT_REDIRECT",
+    "SC_FOUND", "SC_MOVED_PERMANENTLY", "SC_MOVED_TEMPORARILY", "SC_SEE_OTHER", "SC_TEMPORARY_REDIRECT",
+})
+_REDIRECT_STATUS_CODES = frozenset({"301", "302", "303", "307", "308"})
+_LOCATION_SETTERS = frozenset({"add", "set", "put", "setHeader", "addHeader", "header", "putIfAbsent"})
+_URL_WRAPPERS = frozenset({"create", "fromUriString", "fromHttpUrl", "parse", "toString"})
+
+
+def _method_has_3xx_status(meth) -> bool:
+    """The method answers with a 3xx status: HttpStatus.FOUND, SC_MOVED_*, setStatus(302), status(303) ..."""
+    for _, n in meth:
+        if isinstance(n, jt.MemberReference) and n.member in _REDIRECT_STATUS_NAMES:
+            return True
+        if isinstance(n, jt.MethodInvocation) and n.member in ("setStatus", "status", "valueOf") and n.arguments:
+            a = n.arguments[0]
+            if isinstance(a, jt.Literal) and str(a.value) in _REDIRECT_STATUS_CODES:
+                return True
+    return False
+
+
+def _is_location_key(a, names) -> bool:
+    if isinstance(a, jt.Literal):
+        return str(a.value).strip('"').lower() == "location"
+    return isinstance(a, jt.MemberReference) and a.member in names
+
+
+def _location_value_tainted(a, ts, fixed_vars=frozenset()) -> bool:
+    """The Location value is request data, not behind a fixed same-site/absolute prefix."""
+    if isinstance(a, jt.ClassCreator) and _type_name(a.type) in ("URI", "URL") and a.arguments:
+        return _location_value_tainted(a.arguments[0], ts, fixed_vars)
+    if isinstance(a, jt.MethodInvocation) and a.member in _URL_WRAPPERS:
+        if a.member == "toString" and not a.arguments:
+            return str(a.qualifier or "").split(".")[0] not in fixed_vars and _local_reflects(a, ts)
+        if a.arguments:
+            return _location_value_tainted(a.arguments[0], ts, fixed_vars)
+    if isinstance(a, jt.MemberReference) and not a.qualifier and a.member in fixed_vars:
+        return False
+    if _url_fixed_origin(a):
+        return False
+    return _local_reflects(a, ts)
+
+
+def _fixed_origin_locals(meth) -> set:
+    """Locals initialised with a URL whose origin is fixed by a literal prefix (also via a StringBuilder)."""
+    out = set()
+    for _, lv in meth.filter(jt.LocalVariableDeclaration):
+        for d in lv.declarators:
+            ini = d.initializer
+            if isinstance(ini, jt.ClassCreator) and _type_name(ini.type) in ("StringBuilder", "StringBuffer")                     and ini.arguments:
+                ini = ini.arguments[0]
+            if ini is not None and _url_fixed_origin(ini):
+                out.add(d.name)
+    return out
+
+
+def _response_entity_body(expr):
+    """The body argument of `new ResponseEntity<>(body, ...)`, `ResponseEntity.ok(body)` or
+    `ResponseEntity.<status>().body(body)`; None when expr is not such an expression."""
+    if isinstance(expr, jt.ClassCreator) and _type_name(expr.type) == "ResponseEntity":
+        args = expr.arguments or ()
+        return args[0] if args else None
+    if isinstance(expr, jt.MethodInvocation):
+        if str(expr.qualifier or "") == "ResponseEntity" and expr.member == "ok" and expr.arguments:
+            return expr.arguments[0]
+        if str(expr.qualifier or "") == "ResponseEntity":
+            for sel in (expr.selectors or ()):
+                if isinstance(sel, jt.MethodInvocation) and sel.member == "body" and sel.arguments:
+                    return sel.arguments[0]
+    return None
+
+
+def _response_entity_non_html(expr) -> bool:
+    """A ResponseEntity expression that declares a non-HTML media type (JSON, plain text, octet stream)."""
+    for _, n in expr.filter(jt.MethodInvocation):
+        if n.member in ("contentType", "header", "headers"):
+            return True
+    for _, n in expr.filter(jt.MemberReference):
+        if any(k in str(n.member) for k in ("JSON", "PLAIN", "OCTET")):
+            return True
+    return False
+
+
 def _rest_xss_json_or_sanitized(expr) -> bool:
     """The returned expression is built by a JSON serializer or passes through an HTML sanitizer."""
     for _, n in expr.filter(jt.MethodInvocation):
@@ -1445,7 +1591,18 @@ _SESSION_QUALIFIERS = frozenset({
 _LDAP_HINTS = frozenset({
     "DirContext", "InitialDirContext", "LdapContext",
     "javax.naming", "NamingEnumeration",
+    "com.unboundid.ldap", "org.springframework.ldap", "LDAPConnection", "LdapTemplate",
 })
+# UnboundID Filter factories that take a value as data (escaped); only Filter.create(String) parses raw text.
+_LDAP_SAFE_FILTER_FACTORIES = frozenset({
+    "createEqualityFilter", "createSubstringFilter", "createGreaterOrEqualFilter",
+    "createLessOrEqualFilter", "createPresenceFilter", "createApproximateMatchFilter",
+})
+_LDAP_AUTH_PATH_WORDS = ("admin", "login", "auth", "private", "internal", "secure", "manage", "account", "user")
+_JAXB_HARDENING_MARKERS = (
+    "isSupportingExternalEntities", "SUPPORT_DTD", "FEATURE_SECURE_PROCESSING", "ACCESS_EXTERNAL_DTD",
+    "disallow-doctype-decl", "external-general-entities", "IS_SUPPORTING_EXTERNAL_ENTITIES",
+)
 
 _LDAP_SEARCH_METHODS = frozenset({"search", "lookup", "bind", "getAttributes"})
 
@@ -4781,6 +4938,46 @@ class JavaASTAnalyzer(BaseAnalyzer):
         except Exception:
             pass
 
+        # Open redirect via 3xx status + Location header built from request data (Spring ResponseEntity /
+        # HttpHeaders / servlet setStatus+setHeader).
+        try:
+            _loc_names = {"LOCATION"}
+            for _, _fd in tree.filter(jt.FieldDeclaration):
+                for _d in _fd.declarators:
+                    if isinstance(_d.initializer, jt.Literal) and str(_d.initializer.value).strip('"').lower() == "location":
+                        _loc_names.add(_d.name)
+            for _, meth in tree.filter(jt.MethodDeclaration):
+                if meth.body is None or not _method_has_3xx_status(meth):
+                    continue
+                _mline = _node_line(meth) or 0
+                _pnames = {p.name for p in (meth.parameters or ())}
+                _seed = _eff_tainted(_mline) & _pnames
+                _mts = _method_local_reflect_set(meth, _seed)
+                _fixed = _fixed_origin_locals(meth)
+                for _, inv in meth.filter(jt.MethodInvocation):
+                    _il = _node_line(inv)
+                    if not _il or _il in dead_lines:
+                        continue
+                    _ts = _mts - (_seed - _eff_tainted(_il))
+                    for cand in [inv] + [x for x in (inv.selectors or ()) if isinstance(x, jt.MethodInvocation)]:
+                        _args = cand.arguments or []
+                        _val = None
+                        if cand.member in _LOCATION_SETTERS and len(_args) >= 2 and _is_location_key(_args[0], _loc_names):
+                            _val = _args[1]
+                        elif cand.member in ("location", "setLocation") and len(_args) == 1:
+                            _val = _args[0]
+                        elif cand.member == "get" and _args and _is_location_key(_args[0], _loc_names):
+                            for sel in [x for x in (cand.selectors or ()) if isinstance(x, jt.MethodInvocation)]:
+                                if sel.member == "add" and sel.arguments:
+                                    _val = sel.arguments[0]
+                        if _val is not None and _location_value_tainted(_val, _ts, _fixed):
+                            _add(inv, VulnType.OPEN_REDIRECT, Severity.HIGH, "JAST-REDIRECT-002",
+                                 "3xx response whose Location header comes from request data — open redirect; "
+                                 "allowlist the destination or map a key to a fixed URL",
+                                 line_override=_il)
+        except Exception:
+            pass
+
         # ── Round 3: header/CRLF injection, JSONP callback, unsafe JSON/XML deser ──
         # One pass over method invocations / creators, gated on cheap content checks.
         try:
@@ -5735,6 +5932,55 @@ class JavaASTAnalyzer(BaseAnalyzer):
         except Exception:
             pass
 
+        # ── JAXB Unmarshaller XXE: unmarshal(<request data>) on a parser that is not hardened ──
+        try:
+            if "Unmarshaller" in content and not any(m in content for m in _JAXB_HARDENING_MARKERS):
+                _jx_vars = {d.name for _, lv in tree.filter(jt.LocalVariableDeclaration)
+                            if _type_name(lv.type) == "Unmarshaller" for d in lv.declarators}
+                _jx_vars |= {d.name for _, fd in tree.filter(jt.FieldDeclaration)
+                             if _type_name(fd.type) == "Unmarshaller" for d in fd.declarators}
+                for _, node in tree.filter(jt.MethodInvocation):
+                    if node.member != "unmarshal" or not node.arguments:
+                        continue
+                    _xl = _node_line(node)
+                    if not _xl or _xl in dead_lines:
+                        continue
+                    _xq = str(node.qualifier or "")
+                    if not (_xq in _jx_vars or "createUnmarshaller" in _xq):
+                        continue
+                    if _is_tainted(node.arguments[0], _eff_tainted(_xl)):
+                        _add(node, VulnType.XXE, Severity.HIGH, "JAST-XXE-002",
+                             "JAXB Unmarshaller.unmarshal() on request data without a hardened XML parser — XXE; "
+                             "unmarshal from a SAXSource/XMLStreamReader built with DTDs and external entities disabled",
+                             line_override=_xl)
+        except Exception:
+            pass
+
+        # ── Path-based authorization on getRequestURI() (not normalised: ;jsessionid, //, /./, encoded dots) ──
+        try:
+            if "getRequestURI" in content:
+                _uri_vars = {d.name for _, lv in tree.filter(jt.LocalVariableDeclaration) for d in lv.declarators
+                             if isinstance(d.initializer, jt.MethodInvocation) and d.initializer.member == "getRequestURI"}
+                for _, ifs in tree.filter(jt.IfStatement):
+                    _il = _node_line(ifs.condition) if ifs.condition is not None else 0
+                    for _, n in ifs.condition.filter(jt.MethodInvocation):
+                        _cands = [n] + [x for x in (n.selectors or ()) if isinstance(x, jt.MethodInvocation)]
+                        _is_uri = (n.member == "getRequestURI" or str(n.qualifier or "") in _uri_vars)
+                        if not _is_uri:
+                            continue
+                        for c in _cands:
+                            if c.member in ("startsWith", "equals", "endsWith", "contains", "matches", "equalsIgnoreCase")                                     and c.arguments and isinstance(c.arguments[0], jt.Literal):
+                                _lit = str(c.arguments[0].value).strip('"').lower()
+                                if _lit.startswith("/") and any(w in _lit for w in _LDAP_AUTH_PATH_WORDS):
+                                    _ln2 = _node_line(n) or _il
+                                    if _ln2 and _ln2 not in dead_lines:
+                                        _add(n, VulnType.MISSING_AUTHORIZATION, Severity.LOW, "JAST-AUTH-URI-001",
+                                             "access decision based on getRequestURI() — the raw URI is not normalised "
+                                             "(path parameters, //, encoded segments); match on getServletPath() or a "
+                                             "framework security rule instead", line_override=_ln2)
+        except Exception:
+            pass
+
         # ── LDAP injection ────────────────────────────────────────────────────
         # Only check when the file actually uses javax.naming / DirContext APIs
         _is_ldap_file = any(hint in content for hint in _LDAP_HINTS)
@@ -5746,6 +5992,8 @@ class JavaASTAnalyzer(BaseAnalyzer):
                     if node.member not in _LDAP_SEARCH_METHODS:
                         continue
                     for arg in (node.arguments or []):
+                        if isinstance(arg, jt.MethodInvocation) and arg.member in _LDAP_SAFE_FILTER_FACTORIES:
+                            continue
                         if _is_tainted(arg, _eff_tainted(node)):
                             _add(node, VulnType.LDAP_INJECTION, Severity.HIGH, "JAST-LDAP-001",
                                  f".{node.member}() with user-controlled argument — "
@@ -5877,12 +6125,56 @@ class JavaASTAnalyzer(BaseAnalyzer):
         except Exception:
             pass
 
+        # Reflected XSS through ResponseEntity: new ResponseEntity<>(body, status), ResponseEntity.ok(body),
+        # ResponseEntity.status(..).body(body) where the String body reflects request data.
+        try:
+            for _, cls in tree.filter(jt.ClassDeclaration):
+                for meth in (cls.methods or ()):
+                    _man = {a.name: a for a in (meth.annotations or ())}
+                    # composed mapping annotations (@MyRequestMapping) follow the *Mapping naming convention
+                    if not (_man.keys() & _SPRING_MAPPING_ANNS or any(n.endswith("Mapping") for n in _man)):
+                        continue
+                    if _type_name(meth.return_type) != "ResponseEntity":
+                        continue
+                    _rt_args = getattr(meth.return_type, "arguments", None) or ()
+                    if _rt_args and _type_name(getattr(_rt_args[0], "type", None)) != "String":
+                        continue
+                    if any("json" in str(a.element).lower() for a in _man.values()
+                           if a.name in _SPRING_MAPPING_ANNS):
+                        continue
+                    _srv_vars = set()
+                    for _, _lv in meth.filter(jt.LocalVariableDeclaration):
+                        for _d in _lv.declarators:
+                            if _d.initializer is not None and any(
+                                    n.member == "getAttribute" for _, n in _d.initializer.filter(jt.MethodInvocation)):
+                                _srv_vars.add(_d.name)
+                    _pnames = {p.name for p in (meth.parameters or ())}
+                    _ml = _method_local_reflect_set(
+                        meth, (_eff_tainted(_node_line(meth) or 0) & _pnames) - _srv_vars)
+                    for _, ret in meth.filter(jt.ReturnStatement):
+                        _body = _response_entity_body(ret.expression)
+                        if _body is None or isinstance(_body, jt.Literal):
+                            continue
+                        _rl = _node_line(ret) or _node_line(meth)
+                        if _rl in dead_lines or not _local_reflects(_body, _ml - _srv_vars):
+                            continue
+                        if _response_entity_non_html(ret.expression):
+                            continue
+                        _add(ret, VulnType.XSS, Severity.HIGH if _rest_xss_has_markup(_body) else Severity.MEDIUM,
+                             "JAST-XSS-REST",
+                             "ResponseEntity body built from request data (HTML content type) — reflected XSS; "
+                             "HTML-encode it (HtmlUtils.htmlEscape) or return a JSON object",
+                             line_override=_rl)
+        except Exception:
+            pass
+
         # ── XXE ───────────────────────────────────────────────────────────────
         # Factories: flagged unless the same method hardens that factory variable.
         # Parsers (SAXBuilder/SAXReader/Digester/XMLReader/XBProjector): flagged when the input is tainted
         # and the same method does not harden that parser.
         try:
             _xx_lines = content.splitlines()
+            _xx_params = {p.name for _, p in tree.filter(jt.FormalParameter)}
             for _, node in tree.filter(jt.MethodInvocation):
                 if node.member in ("newInstance", "newFactory") and str(node.qualifier or "") in _XXE_FACTORIES:
                     _xl = _node_line(node)
@@ -5890,6 +6182,8 @@ class JavaASTAnalyzer(BaseAnalyzer):
                         continue
                     _src = _xx_lines[_xl - 1] if 0 < _xl <= len(_xx_lines) else ""
                     if _xxe_is_hardened(_xx_lines, _xl, _xxe_factory_var(_src)):
+                        continue
+                    if _xxe_trusted_resource(_xx_lines, _xl, _eff_tainted(_xl) | _xx_params):
                         continue
                     _add(node, VulnType.XXE, Severity.HIGH, "JAST-XXE-001",
                          f"{node.qualifier}.{node.member}() without XXE hardening — "

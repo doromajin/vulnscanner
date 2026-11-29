@@ -126,3 +126,55 @@ _VAR_DECL = re.compile(r"(?:^|[\s(,;])(?:[\w.<>\[\]]+\s+)?(\w+)\s*=\s*[\w.]*\.\s
 def factory_var(line: str) -> str | None:
     m = _VAR_DECL.search(line)
     return m.group(1) if m else None
+
+
+_TRUSTED_RES_DEF = re.compile(
+    r"(\w+)\s*=\s*(?:new\s+ClassPathResource\s*\(|[\w.()]*?\.?getResource(?:AsStream)?\s*\()([^;]*)\)\s*;")
+_PARSE_CALL = re.compile(r"\.\s*(?:parse|createXMLStreamReader|createXMLEventReader|unmarshal)\s*\(")
+_IDENT = re.compile(r"[A-Za-z_]\w*")
+_REQUEST_ISH = re.compile(r"getParameter|getHeader|getInputStream\(\)\s*,|request\b|Request\b|MultipartFile", re.I)
+
+
+def _balanced_args(text: str, open_idx: int) -> str:
+    depth = 0
+    for k in range(open_idx, len(text)):
+        if text[k] == "(":
+            depth += 1
+        elif text[k] == ")":
+            depth -= 1
+            if depth == 0:
+                return text[open_idx + 1:k]
+    return text[open_idx + 1:]
+
+
+def parses_only_trusted_resource(lines: list[str], lineno: int, tainted: "set[str]") -> bool:
+    """True when every XML parse in the method of `lineno` reads a classpath resource (ClassPathResource,
+    getResourceAsStream, getResource) whose location carries no request data — the document is part of the
+    application, so a missing DOCTYPE restriction is not attacker reachable."""
+    s, e = method_region(lines, lineno)
+    text = _strip_comments(lines[s:e])
+    hdr = re.search(r"\(([^)]*)\)", lines[s]) if s < len(lines) else None
+    if hdr:  # parameters of the enclosing method are caller-controlled
+        tainted = set(tainted) | {p.split()[-1] for p in hdr.group(1).split(",") if p.split()}
+    trusted: set = set()
+    for m in _TRUSTED_RES_DEF.finditer(text):
+        arg = m.group(2)
+        if _REQUEST_ISH.search(arg) or any(i in tainted for i in _IDENT.findall(arg)):
+            continue
+        trusted.add(m.group(1))
+    calls = [m for m in _PARSE_CALL.finditer(text)]
+    if not calls:
+        return False
+    for m in calls:
+        arg = _balanced_args(text, m.end() - 1)
+        direct = re.search(r"getResource(?:AsStream)?\s*\(([^)]*)\)|new\s+ClassPathResource\s*\(([^)]*)\)", arg)
+        if direct:
+            inner = direct.group(1) or direct.group(2) or ""
+            if _REQUEST_ISH.search(inner) or any(i in tainted for i in _IDENT.findall(inner)):
+                return False
+            continue
+        head = _IDENT.match(arg.strip())
+        if head and head.group(0) in trusted:
+            continue
+        return False
+    return True

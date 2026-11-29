@@ -21,7 +21,10 @@ _RULES = [
     ),
     (
         "SSRF-003",
-        re.compile(r'new\s+URL\s*\(\s*(?![\'"][^\'"\n]*[\'"][ \t]*\))', re.IGNORECASE),
+        # not a literal, and not the request's own URL (requestEntity.getUrl() / request.getRequestURL())
+        re.compile(r'new\s+URL\s*\(\s*(?![\'"][^\'"\n]*[\'"][ \t]*\))'
+                   r'(?!\w*[Rr]equest\w*\s*\.\s*(?:getUrl|getRequestURL|getURI)\s*\(\s*\)\s*(?:\.\s*toString\s*\(\s*\)\s*)?\))',
+                   re.IGNORECASE),
         "Java URL instantiation with non-literal argument - verify URL cannot be user-controlled",
         Severity.MEDIUM, _SR, (".java",),
     ),
