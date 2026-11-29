@@ -97,6 +97,8 @@ class JavaCrossFileCtx:
     sanitizing_methods: set = field(default_factory=set)
     # method names that resolve a host name through DNS (directly or via callees)
     dns_resolving_methods: set = field(default_factory=set)
+    # ObjectInputStream subclasses whose resolveClass() rejects classes (allow/deny list)
+    restricted_ois_classes: set = field(default_factory=set)
 
 
 _java_cf_local = threading.local()
@@ -140,6 +142,12 @@ def build_java_cross_file_context(all_contents: dict[str, str]) -> JavaCrossFile
         except Exception:
             pass
     _san_all -= _san_bad
+
+    try:
+        from vulnscanner.analyzers.deserialization import restricted_ois_classes as _roc
+        _ois_restricted = _roc(all_contents)
+    except Exception:
+        _ois_restricted = set()
 
     # Methods that resolve host names (InetAddress.getByName ...), transitively through callers.
     _dns_names: set = set()
@@ -938,6 +946,7 @@ def build_java_cross_file_context(all_contents: dict[str, str]) -> JavaCrossFile
         static_consumer_sinks=static_consumer_sinks,
         sanitizing_methods=_san_all,
         dns_resolving_methods=_dns_names,
+        restricted_ois_classes=_ois_restricted,
     )
 
 

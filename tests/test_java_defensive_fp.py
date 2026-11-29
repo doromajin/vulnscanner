@@ -198,3 +198,64 @@ def test_guard_on_a_different_value_does_not_protect():
          "    return HttpUtil.get(url);\n  }\n}\n")
     res = _rules_multi({"Net.java": _DNS_CHECK, "F.java": f}, "F.java")
     assert "JAST-SSRF-002" in _ids(res)
+
+
+# ── 5. DESER-005: restricted stream call sites vs a plain ObjectInputStream in the same file ──
+
+from vulnscanner.analyzers.deserialization import DeserializationAnalyzer  # noqa: E402
+
+_GUARDED = (
+    "import java.io.*;\npublic class GuardedObjectInputStream extends ObjectInputStream {\n"
+    "  public GuardedObjectInputStream(InputStream in) throws IOException { super(in); }\n"
+    "  @Override\n  protected Class<?> resolveClass(ObjectStreamClass desc) throws IOException, ClassNotFoundException {\n"
+    "    if (desc.getName().startsWith(\"bad.\")) {\n"
+    "      throw new InvalidClassException(\"no\", desc.getName());\n    }\n"
+    "    return super.resolveClass(desc);\n  }\n}\n")
+
+_USER = (
+    "import java.io.ObjectInputStream;\nimport java.io.*;\npublic class U {\n"
+    "  public Object safe(byte[] b) throws Exception {\n"
+    "    GuardedObjectInputStream in = new GuardedObjectInputStream(new ByteArrayInputStream(b));\n"
+    "    return in.readObject();\n  }\n"
+    "  public Object plain(byte[] b) throws Exception {\n"
+    "    ObjectInputStream in = new ObjectInputStream(new ByteArrayInputStream(b));\n"
+    "    return in.readObject();\n  }\n}\n")
+
+
+def _deser(path: str, ctx_files: dict) -> "list[int]":
+    set_java_cross_file_context(build_java_cross_file_context(ctx_files))
+    try:
+        fs = DeserializationAnalyzer().analyze(path, ctx_files[path])
+        return sorted(f.line_number for f in fs if f.rule_id == "DESER-005")
+    finally:
+        set_java_cross_file_context(None)
+
+
+def test_deser005_restricted_call_sites_excluded_plain_one_kept():
+    lines = _deser("src/main/java/U.java", {"src/main/java/GuardedObjectInputStream.java": _GUARDED,
+                                            "src/main/java/U.java": _USER})
+    # safe(): lines 5-6 skipped; plain(): lines 9-10 kept; import line skipped
+    assert lines == [9, 10]
+
+
+def test_deser005_unrestricted_custom_stream_is_still_reported():
+    weak = _GUARDED.replace("throw new InvalidClassException(\"no\", desc.getName());", "logIt();")
+    lines = _deser("src/main/java/U.java", {"src/main/java/GuardedObjectInputStream.java": weak,
+                                            "src/main/java/U.java": _USER})
+    assert 6 in lines
+
+
+def test_regex_readobject_rule_honours_the_same_call_site_exclusion():
+    from vulnscanner.analyzers.custom_rule_analyzer import CustomRuleAnalyzer
+    from vulnscanner.rules.loader import load_rules_from_file
+    import vulnscanner.rules as _r
+    import os
+    rules = [r for r in load_rules_from_file(os.path.join(os.path.dirname(_r.__file__), "builtin", "java.yaml"))
+             if r.id == "JAVA-SERIAL-001"]
+    files = {"src/main/java/GuardedObjectInputStream.java": _GUARDED, "src/main/java/U.java": _USER}
+    set_java_cross_file_context(build_java_cross_file_context(files))
+    try:
+        res = CustomRuleAnalyzer(rules).analyze("src/main/java/U.java", _USER)
+    finally:
+        set_java_cross_file_context(None)
+    assert [f.line_number for f in res] == [10]

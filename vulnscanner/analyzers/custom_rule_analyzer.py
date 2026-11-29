@@ -178,6 +178,10 @@ class CustomRuleAnalyzer(BaseAnalyzer):
                 veto = _RULE_VETOES.get(rule.id)
                 if veto is not None and veto(line, lines, lineno - 1):
                     continue
+                if rule.id == "JAVA-SERIAL-001":
+                    from vulnscanner.analyzers.deserialization import java_stream_use_restricted
+                    if java_stream_use_restricted(file_path, content, lines, lineno):
+                        continue
 
                 snippet = self._extract_snippet(lines, lineno)
                 finding = Finding(
