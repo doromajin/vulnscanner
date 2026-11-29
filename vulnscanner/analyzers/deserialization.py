@@ -125,36 +125,102 @@ _JAVA_CUSTOM_OIS_NEW_RE = re.compile(r"\bnew\s+(\w+ObjectInputStream)\s*\(")
 _ois_checked: dict = {}
 
 
-def _java_ois_restricted(file_path: str, content: str) -> bool:
+_JAVA_OIS_CLASS_DEF_RE = re.compile(r"\bclass\s+(\w+)\s+extends\s+\w*ObjectInputStream\b")
+
+
+def restricted_ois_classes(contents: dict) -> set:
+    """Names of ObjectInputStream subclasses (in any file) whose resolveClass() rejects classes."""
+    out: set = set()
+    for fp, txt in contents.items():
+        if not fp.endswith(".java") or "ObjectInputStream" not in txt:
+            continue
+        if _JAVA_RESOLVE_REJECT_RE.search(txt):
+            out.update(_JAVA_OIS_CLASS_DEF_RE.findall(txt))
+    return out
+
+
+def _java_ois_file_restricted(content: str) -> bool:
+    """The whole file is covered: an ObjectInputFilter / validating stream, or the file itself
+    defines the restricting subclass."""
     if _JAVA_OIS_FILTER_RE.search(content):
         return True
-    if _JAVA_OIS_SUBCLASS_RE.search(content) and _JAVA_RESOLVE_REJECT_RE.search(content):
-        return True
+    return bool(_JAVA_OIS_SUBCLASS_RE.search(content) and _JAVA_RESOLVE_REJECT_RE.search(content))
+
+
+def _java_restricted_types(file_path: str, content: str) -> set:
+    """Custom stream types used in this file whose class restricts resolveClass()."""
     names = {n for n in _JAVA_CUSTOM_OIS_NEW_RE.findall(content)
              if n not in ("ObjectInputStream", "SmartObjectInputStream")}
     if not names:
-        return False
+        return set()
+    try:
+        from vulnscanner.analyzers.ast_java import _get_java_cf_ctx
+        ctx = _get_java_cf_ctx()
+        known = getattr(ctx, "restricted_ois_classes", None) or set()
+    except Exception:
+        known = set()
+    ok = {n for n in names if n in known}
+    rest = names - ok
+    if not rest:
+        return ok
     norm = file_path.replace("\\", "/")
     idx = norm.find("/src/")
-    if idx < 0:
-        return False
-    root = norm[:idx + 5]
-    for n in names:
+    if idx >= 0:
+        root = norm[:idx + 5]
+    elif norm.startswith("src/"):
+        root = "src/"
+    else:
+        return ok
+    for n in rest:
         key = (root, n)
         if key not in _ois_checked:
-            ok = False
+            res = False
             try:
                 from pathlib import Path as _P
                 for cand in list(_P(root).rglob(n + ".java"))[:3]:
                     txt = cand.read_text(encoding="utf-8", errors="ignore")
                     if _JAVA_OIS_SUBCLASS_RE.search(txt) and _JAVA_RESOLVE_REJECT_RE.search(txt):
-                        ok = True
+                        res = True
                         break
             except Exception:
-                ok = False
-            _ois_checked[key] = ok
+                res = False
+            _ois_checked[key] = res
         if _ois_checked[key]:
-            return True
+            ok.add(n)
+    return ok
+
+
+def java_stream_use_restricted(file_path: str, content: str, lines: list, lineno: int) -> bool:
+    """Shared by the regex readObject() rules: True when this call site is covered by a filter or
+    by a restricted ObjectInputStream subclass."""
+    if "ObjectInputStream" not in content and "readObject" not in content:
+        return False
+    if _java_ois_file_restricted(content):
+        return True
+    return _java_ois_line_restricted(lines, lineno, _java_restricted_types(file_path, content))
+
+
+_JAVA_READ_RECV_RE = re.compile(r"\b(\w+)\s*\.\s*readObject\s*\(")
+
+
+def _java_ois_line_restricted(lines: list, lineno: int, types: set) -> bool:
+    """This very line uses a restricted stream: `new Guarded(..)`, a declaration of that type, or
+    `var.readObject()` where the nearest preceding declaration of `var` has that type.  A plain
+    ObjectInputStream elsewhere in the same file is not covered."""
+    if not types:
+        return False
+    line = lines[lineno - 1]
+    if any(re.search(r"\b" + re.escape(t) + r"\b", line) for t in types):
+        return True
+    m = _JAVA_READ_RECV_RE.search(line)
+    if not m:
+        return False
+    var = m.group(1)
+    decl = re.compile(r"\b(\w+)\s+" + re.escape(var) + r"\s*(?:=|;|,|\))")
+    for i in range(lineno - 2, max(-1, lineno - 80), -1):
+        dm = decl.search(lines[i])
+        if dm and dm.group(1) not in ("return", "new", "throw", "else"):
+            return dm.group(1) in types
     return False
 
 
@@ -195,6 +261,8 @@ class DeserializationAnalyzer(BaseAnalyzer):
         )
 
         findings: list[Finding] = []
+        _ois_types = (_java_restricted_types(file_path, content)
+                      if file_path.endswith(".java") and "ObjectInputStream" in content else set())
         # Single pass: outer loop over lines, inner loop over applicable rules.
         for lineno, (line, mline) in enumerate(zip(lines, match_lines), start=1):
             if self._is_comment(line):
@@ -216,8 +284,13 @@ class DeserializationAnalyzer(BaseAnalyzer):
                     if _PHP_USER_UNSERIALIZE_RE.search(line):
                         continue
 
-                if rule_id == "DESER-005" and _java_ois_restricted(file_path, content):
-                    continue
+                if rule_id == "DESER-005":
+                    if stripped.startswith("import "):
+                        continue
+                    if _java_ois_file_restricted(content):
+                        continue
+                    if _java_ois_line_restricted(lines, lineno, _ois_types):
+                        continue
 
                 if rule_id == "DESER-004" and _is_migration_path(file_path):
                     severity = Severity.LOW
