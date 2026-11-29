@@ -1387,6 +1387,96 @@ def _rest_xss_direct(expr, tainted) -> bool:
     return _is_tainted(expr, tainted)
 
 
+_LOCAL_REFLECT_MEMBERS = _STRING_PASSTHROUGH | frozenset({
+    "toString", "getValue", "getKey", "get", "values", "entrySet", "keySet",
+})
+_LOCAL_COLLECT_MEMBERS = frozenset({"append", "insert", "add", "addAll", "put", "putAll", "write", "print", "println"})
+
+
+def _local_reflects(e, ts) -> bool:
+    """Does expression e carry request data, judged only from the method-local tainted set ts (a sanitizer or
+    JSON serializer call on the path ends the taint)?"""
+    if e is None or isinstance(e, jt.Literal):
+        return False
+    if isinstance(e, jt.BinaryOperation):
+        return e.operator == "+" and (_local_reflects(e.operandl, ts) or _local_reflects(e.operandr, ts))
+    if isinstance(e, jt.TernaryExpression):
+        return _local_reflects(e.if_true, ts) or _local_reflects(e.if_false, ts)
+    if isinstance(e, jt.Cast):
+        return _local_reflects(e.expression, ts)
+    if isinstance(e, jt.MemberReference):
+        return (str(e.qualifier or "").split(".")[0] or e.member) in ts
+    if isinstance(e, jt.MethodInvocation):
+        if e.member in _XSS_SANITIZER_METHODS or e.member in _JSON_PRODUCERS:
+            return False
+        if _is_request_source(e):
+            return e.member not in ("getRemoteAddr", "getRemotePort", "getMethod")
+        q = str(e.qualifier or "").split(".")[0]
+        if e.member in _LOCAL_REFLECT_MEMBERS and q and q in ts:
+            return True
+        if e.member in _STRING_PASSTHROUGH and any(_local_reflects(a, ts) for a in (e.arguments or ())):
+            return True
+        return False
+    return False
+
+
+def _method_local_reflect_set(meth, seed) -> set:
+    """Method-scoped forward pass: names that hold request data, starting from the tainted parameters."""
+    ts = set(seed)
+    for _, n in meth:
+        if not isinstance(n, (jt.LocalVariableDeclaration, jt.StatementExpression, jt.EnhancedForControl)):
+            continue
+        if isinstance(n, jt.LocalVariableDeclaration):
+            for d in n.declarators:
+                if d.initializer is not None and _local_reflects(d.initializer, ts):
+                    ts.add(d.name)
+                else:
+                    ts.discard(d.name)
+        elif isinstance(n, jt.EnhancedForControl):
+            if _local_reflects(n.iterable, ts):
+                for d in getattr(n.var, "declarators", ()) or ():
+                    ts.add(d.name)
+        else:
+            x = n.expression
+            if isinstance(x, jt.Assignment) and isinstance(x.expressionl, jt.MemberReference)                     and not x.expressionl.qualifier:
+                if _local_reflects(x.value, ts) or (x.type != "=" and x.expressionl.member in ts):
+                    ts.add(x.expressionl.member)
+            elif isinstance(x, jt.MethodInvocation) and x.member in _LOCAL_COLLECT_MEMBERS and x.qualifier:
+                if any(_local_reflects(a, ts) for a in (x.arguments or ())):
+                    ts.add(str(x.qualifier).split(".")[0])
+                for sel in (x.selectors or ()):
+                    if isinstance(sel, jt.MethodInvocation) and sel.member in _LOCAL_COLLECT_MEMBERS                             and any(_local_reflects(a, ts) for a in (sel.arguments or ())):
+                        ts.add(str(x.qualifier).split(".")[0])
+    return ts
+
+
+def _response_entity_body(expr):
+    """The body argument of `new ResponseEntity<>(body, ...)`, `ResponseEntity.ok(body)` or
+    `ResponseEntity.<status>().body(body)`; None when expr is not such an expression."""
+    if isinstance(expr, jt.ClassCreator) and _type_name(expr.type) == "ResponseEntity":
+        args = expr.arguments or ()
+        return args[0] if args else None
+    if isinstance(expr, jt.MethodInvocation):
+        if str(expr.qualifier or "") == "ResponseEntity" and expr.member == "ok" and expr.arguments:
+            return expr.arguments[0]
+        if str(expr.qualifier or "") == "ResponseEntity":
+            for sel in (expr.selectors or ()):
+                if isinstance(sel, jt.MethodInvocation) and sel.member == "body" and sel.arguments:
+                    return sel.arguments[0]
+    return None
+
+
+def _response_entity_non_html(expr) -> bool:
+    """A ResponseEntity expression that declares a non-HTML media type (JSON, plain text, octet stream)."""
+    for _, n in expr.filter(jt.MethodInvocation):
+        if n.member in ("contentType", "header", "headers"):
+            return True
+    for _, n in expr.filter(jt.MemberReference):
+        if any(k in str(n.member) for k in ("JSON", "PLAIN", "OCTET")):
+            return True
+    return False
+
+
 def _rest_xss_json_or_sanitized(expr) -> bool:
     """The returned expression is built by a JSON serializer or passes through an HTML sanitizer."""
     for _, n in expr.filter(jt.MethodInvocation):
@@ -5872,6 +5962,49 @@ class JavaASTAnalyzer(BaseAnalyzer):
                         _html = _rest_xss_has_markup(expr)
                         _add(ret, VulnType.XSS, Severity.HIGH if _html else Severity.MEDIUM, "JAST-XSS-REST",
                              "Handler returns request data as the response body (HTML content type) — reflected XSS; "
+                             "HTML-encode it (HtmlUtils.htmlEscape) or return a JSON object",
+                             line_override=_rl)
+        except Exception:
+            pass
+
+        # Reflected XSS through ResponseEntity: new ResponseEntity<>(body, status), ResponseEntity.ok(body),
+        # ResponseEntity.status(..).body(body) where the String body reflects request data.
+        try:
+            for _, cls in tree.filter(jt.ClassDeclaration):
+                for meth in (cls.methods or ()):
+                    _man = {a.name: a for a in (meth.annotations or ())}
+                    # composed mapping annotations (@MyRequestMapping) follow the *Mapping naming convention
+                    if not (_man.keys() & _SPRING_MAPPING_ANNS or any(n.endswith("Mapping") for n in _man)):
+                        continue
+                    if _type_name(meth.return_type) != "ResponseEntity":
+                        continue
+                    _rt_args = getattr(meth.return_type, "arguments", None) or ()
+                    if _rt_args and _type_name(getattr(_rt_args[0], "type", None)) != "String":
+                        continue
+                    if any("json" in str(a.element).lower() for a in _man.values()
+                           if a.name in _SPRING_MAPPING_ANNS):
+                        continue
+                    _srv_vars = set()
+                    for _, _lv in meth.filter(jt.LocalVariableDeclaration):
+                        for _d in _lv.declarators:
+                            if _d.initializer is not None and any(
+                                    n.member == "getAttribute" for _, n in _d.initializer.filter(jt.MethodInvocation)):
+                                _srv_vars.add(_d.name)
+                    _pnames = {p.name for p in (meth.parameters or ())}
+                    _ml = _method_local_reflect_set(
+                        meth, (_eff_tainted(_node_line(meth) or 0) & _pnames) - _srv_vars)
+                    for _, ret in meth.filter(jt.ReturnStatement):
+                        _body = _response_entity_body(ret.expression)
+                        if _body is None or isinstance(_body, jt.Literal):
+                            continue
+                        _rl = _node_line(ret) or _node_line(meth)
+                        if _rl in dead_lines or not _local_reflects(_body, _ml - _srv_vars):
+                            continue
+                        if _response_entity_non_html(ret.expression):
+                            continue
+                        _add(ret, VulnType.XSS, Severity.HIGH if _rest_xss_has_markup(_body) else Severity.MEDIUM,
+                             "JAST-XSS-REST",
+                             "ResponseEntity body built from request data (HTML content type) — reflected XSS; "
                              "HTML-encode it (HtmlUtils.htmlEscape) or return a JSON object",
                              line_override=_rl)
         except Exception:
