@@ -153,6 +153,9 @@ def parses_only_trusted_resource(lines: list[str], lineno: int, tainted: "set[st
     application, so a missing DOCTYPE restriction is not attacker reachable."""
     s, e = method_region(lines, lineno)
     text = _strip_comments(lines[s:e])
+    hdr = re.search(r"\(([^)]*)\)", lines[s]) if s < len(lines) else None
+    if hdr:  # parameters of the enclosing method are caller-controlled
+        tainted = set(tainted) | {p.split()[-1] for p in hdr.group(1).split(",") if p.split()}
     trusted: set = set()
     for m in _TRUSTED_RES_DEF.finditer(text):
         arg = m.group(2)

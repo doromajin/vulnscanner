@@ -6,7 +6,7 @@ higher precision for overlapping concepts (SQL, path, SSRF).
 """
 import re
 
-from vulnscanner.analyzers.java_xxe import factory_var, is_hardened
+from vulnscanner.analyzers.java_xxe import factory_var, is_hardened, parses_only_trusted_resource
 from vulnscanner.analyzers.base import BaseAnalyzer
 from vulnscanner.models import Finding, Severity, VulnType
 
@@ -248,6 +248,7 @@ class JavaAnalyzer(BaseAnalyzer):
             findings = [
                 f for f in findings
                 if f.rule_id not in _XXE_REGEX_RULES
-                or not is_hardened(lines, f.line_number, factory_var(lines[f.line_number - 1]))
+                or not (is_hardened(lines, f.line_number, factory_var(lines[f.line_number - 1]))
+                        or parses_only_trusted_resource(lines, f.line_number, set()))
             ]
         return findings
