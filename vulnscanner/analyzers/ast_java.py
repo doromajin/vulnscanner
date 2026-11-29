@@ -93,6 +93,8 @@ class JavaCrossFileCtx:
     # Methods that read a tainted static field from class_a and flow it to a direct sink.
     # Used to emit findings in class_a's bad() when it calls (new ClassB()).badSink() (v68a pattern).
     static_consumer_sinks: dict = field(default_factory=dict)
+    # method names whose every declaration is a validate-and-return helper (result is clean)
+    sanitizing_methods: set = field(default_factory=set)
 
 
 _java_cf_local = threading.local()
@@ -124,6 +126,19 @@ def build_java_cross_file_context(all_contents: dict[str, str]) -> JavaCrossFile
         except Exception:
             pass
 
+    _san_all: set = set()
+    _san_bad: set = set()
+    for _san_tree, _san_fp in parsed_trees:
+        try:
+            for _, _san_m in _san_tree.filter(jt.MethodDeclaration):
+                if _is_sanitizing_method(_san_m):
+                    _san_all.add(_san_m.name)
+                else:
+                    _san_bad.add(_san_m.name)
+        except Exception:
+            pass
+    _san_all -= _san_bad
+
     # Build a name → [MethodDeclaration, ...] map for fixed-point propagation below.
     method_nodes: dict[str, list] = {}
     for tree, _fp in parsed_trees:
@@ -150,6 +165,8 @@ def build_java_cross_file_context(all_contents: dict[str, str]) -> JavaCrossFile
 
     def _propagate_from_method(method, tainted_pnames: set[str]) -> None:
         """Record callee param indices whenever a tainted param is passed as an arg."""
+        if _is_validator_method(method):
+            return
         try:
             for _, invoc in method.filter(jt.MethodInvocation):
                 callee = invoc.member
@@ -895,6 +912,7 @@ def build_java_cross_file_context(all_contents: dict[str, str]) -> JavaCrossFile
         callee_taint_sink=callee_taint_sink,
         tainted_static_fields=tainted_static_fields,
         static_consumer_sinks=static_consumer_sinks,
+        sanitizing_methods=_san_all,
     )
 
 
@@ -2028,6 +2046,13 @@ def _is_basename_chain(node) -> bool:
                for sel in (node.selectors or []))
 
 
+def _san_method_names() -> frozenset:
+    ctx = getattr(_java_cf_local, "ctx", None)
+    a = getattr(ctx, "sanitizing_methods", None) or ()
+    b = getattr(_java_cf_local, "file_san", None) or ()
+    return frozenset(a) | frozenset(b) if (a or b) else frozenset()
+
+
 def _is_tainted(node, tainted: "set[str]", const_ints: "dict | None" = None) -> bool:
     """Recursively check whether a javalang expression node carries taint."""
     if node is None:
@@ -2040,6 +2065,9 @@ def _is_tainted(node, tainted: "set[str]", const_ints: "dict | None" = None) -> 
             return False
         # Known XSS sanitizers: taint is neutralized, do not propagate
         if node.member in _XSS_SANITIZER_METHODS:
+            return False
+        # Validate-and-return helper (returns the checked input or null): result is clean
+        if node.member in _san_method_names():
             return False
         # Boolean/numeric query methods never expose underlying collection data
         if node.member in _TAINT_SAFE_QUERY_METHODS:
@@ -2121,7 +2149,7 @@ def _is_tainted_raw(node, tainted_raw: "set[str]", const_ints: "dict | None" = N
     if isinstance(node, jt.MethodInvocation):
         if _is_request_source(node):
             return True
-        if node.member in _TAINT_SAFE_QUERY_METHODS:
+        if node.member in _TAINT_SAFE_QUERY_METHODS or node.member in _san_method_names():
             return False
         q = str(node.qualifier or "")
         if q and q in tainted_raw:
@@ -2451,7 +2479,7 @@ def _collect_tainted(tree) -> "tuple[set[str], set[str]]":
         try:
             for _, method in tree.filter(jt.MethodDeclaration):
                 tainted_indices = _cf_ctx.tainted_callee_params.get(method.name)
-                if not tainted_indices:
+                if not tainted_indices or _is_validator_method(method):
                     continue
                 params = method.parameters or []
                 for idx in tainted_indices:
@@ -2619,6 +2647,7 @@ def _collect_tainted(tree) -> "tuple[set[str], set[str]]":
                         if (isinstance(init, jt.MethodInvocation)
                                 and init.qualifier not in (None, "")
                                 and not _is_request_source(init)
+                                and init.member not in _san_method_names()
                                 and str(init.qualifier) not in tainted):
                             _rq = _analyze_remote_method(
                                 init.member, init.arguments or [], tainted, const_ints)
@@ -3324,6 +3353,23 @@ def _build_method_scope_tainted(method_node, tree, const_ints: dict, dead_lines:
     return m_tainted
 
 
+def _is_plain_untainted_composite(node, tainted: set) -> bool:
+    """Literals / plain variables / concatenations / array literals none of which is tainted."""
+    if isinstance(node, jt.Literal):
+        return True
+    if isinstance(node, jt.MemberReference):
+        return not node.qualifier and not node.selectors and node.member not in tainted
+    if isinstance(node, jt.BinaryOperation):
+        return (_is_plain_untainted_composite(node.operandl, tainted)
+                and _is_plain_untainted_composite(node.operandr, tainted))
+    if isinstance(node, jt.ArrayInitializer):
+        return all(_is_plain_untainted_composite(x, tainted) for x in (node.initializers or []))
+    if isinstance(node, jt.ArrayCreator):
+        inner = getattr(node, "initializer", None)
+        return inner is not None and _is_plain_untainted_composite(inner, tainted)
+    return False
+
+
 def _compute_method_local_clean(
     tree, tainted: set, const_ints: dict, dead_lines: set
 ) -> "tuple[dict[int, set[str]], list[int]]":
@@ -3388,6 +3434,10 @@ def _compute_method_local_clean(
                 elif _is_tainted(init, tainted, const_ints):
                     _has_taint_pm[(vn, m)] = True
                     _taint_inits.setdefault((vn, m), []).append(init)
+                elif _is_plain_untainted_composite(init, tainted):
+                    # `String[] cmd = {"ls", dir}` where `dir` was never tainted in this file:
+                    # the globally tainted name is reassigned an untainted value here.
+                    _has_literal_pm[(vn, m)] = True
                 elif (isinstance(init, jt.ClassCreator)
                         and init.selectors
                         and isinstance(init.selectors[-1], jt.MethodInvocation)):
@@ -3857,6 +3907,87 @@ def _load_properties_files(file_path_str: str) -> dict:
     return props
 
 
+
+# ── Defensive (validator / sanitizer) methods ──────────────────────────────────
+# A method whose own job is to validate or sanitize its argument is the DEFENCE, not a sink: the
+# value is passed to it precisely so that it can be inspected.  Taint is therefore not seeded into
+# its parameters from call sites and not propagated out of its body (url2host(url) called only by
+# isInternalIpByUrl(url) is not an SSRF sink either).
+_VALIDATOR_BOOL_NAME_RE = re.compile(
+    r"(?i)^(check|is|has|can|valid|verify|safe|ensure|assert|allow|block|deny|reject|"
+    r"white|black|match|contains)|(valid|verify|sanitiz|check|safe)")
+_VALIDATOR_VALUE_NAME_RE = re.compile(r"(?i)(sanitiz|filter|escape|clean|strip|normaliz|encode)")
+_VALIDATOR_VOID_NAME_RE = re.compile(r"(?i)^(check|valid|verify|assert|ensure|require)")
+
+
+def _is_validator_method(m) -> bool:
+    """True for check*/is*/valid*/safe*/filter*/sanitize* methods that are not request handlers."""
+    try:
+        for a in (getattr(m, "annotations", None) or []):
+            if str(getattr(a, "name", "")).endswith("Mapping"):
+                return False
+        name = m.name or ""
+        rt = m.return_type
+        if rt is None:
+            return bool(_VALIDATOR_VOID_NAME_RE.search(name))
+        rname = getattr(rt, "name", "")
+        if rname in ("boolean", "Boolean") and not getattr(rt, "dimensions", None):
+            return bool(_VALIDATOR_BOOL_NAME_RE.search(name))
+        return bool(_VALIDATOR_VALUE_NAME_RE.search(name))
+    except Exception:
+        return False
+
+
+def _is_sanitizing_method(m) -> bool:
+    """Validate-and-return helper: `if (!ok(p)) return null/throw; ... return p;`.
+
+    Every return yields a literal or an unmodified parameter, and a reject guard on a parameter
+    exits before the final return, so the returned value is either the validated input or nothing.
+    """
+    try:
+        if m.return_type is None or not m.body or not m.parameters:
+            return False
+        pnames = {p.name for p in m.parameters}
+        rets = [n for _, n in m.filter(jt.ReturnStatement)]
+        if not rets:
+            return False
+        returns_param = False
+        for r in rets:
+            e = r.expression
+            if isinstance(e, jt.Literal):
+                continue
+            if isinstance(e, jt.MemberReference) and not e.qualifier and e.member in pnames \
+                    and not e.selectors:
+                returns_param = True
+                continue
+            return False
+        if not returns_param:
+            return False
+        for _, ifn in m.filter(jt.IfStatement):
+            if ifn.else_statement:
+                continue
+            then = ifn.then_statement
+            stmts = getattr(then, "statements", None)
+            exits = (any(isinstance(x, (jt.ThrowStatement, jt.ReturnStatement)) for x in stmts)
+                     if stmts is not None else isinstance(then, (jt.ThrowStatement, jt.ReturnStatement)))
+            if exits and (_guard_reject_vars(ifn.condition) & pnames):
+                return True
+        return False
+    except Exception:
+        return False
+
+
+def _sanitizing_names(tree) -> "set[str]":
+    """Method names in `tree` all of whose declarations are validate-and-return helpers."""
+    verdict: dict = {}
+    try:
+        for _, m in tree.filter(jt.MethodDeclaration):
+            verdict[m.name] = verdict.get(m.name, True) and _is_sanitizing_method(m)
+    except Exception:
+        pass
+    return {n for n, ok in verdict.items() if ok}
+
+
 # ── analyzer ───────────────────────────────────────────────────────────────────
 
 def _collect_java_guards(tree) -> "set[str]":
@@ -4106,6 +4237,7 @@ class JavaASTAnalyzer(BaseAnalyzer):
 
         lines = content.splitlines()
         _props = _load_properties_files(file_path)
+        _java_cf_local.file_san = _sanitizing_names(tree)
         tainted, list_tainted_vars, dead_lines, tainted_raw = _collect_tainted(tree)
         # Remove format-validated variables (guarded by early-exit if-throw/return).
         # These are provably safe after the guard; keeping them in tainted causes FP.
@@ -4144,6 +4276,31 @@ class JavaASTAnalyzer(BaseAnalyzer):
             tree, tainted, _const_ints, dead_lines
         )
         _eff_cache: dict = {}
+
+        # Validator / sanitizer methods: their own parameters (and locals derived from them) are
+        # the thing being inspected, so a same-named tainted variable elsewhere in the file does
+        # not make the inside of the checker a sink.
+        _val_clean: dict = {}
+        try:
+            for _, _vm in tree.filter(jt.MethodDeclaration):
+                _vpos = getattr(_vm, "position", None)
+                if _vpos is None or not _mstarts_mlc or not _is_validator_method(_vm):
+                    continue
+                _vidx = -1
+                for _vi, _vs in enumerate(_mstarts_mlc):
+                    if _vpos.line >= _vs:
+                        _vidx = _vi
+                    else:
+                        break
+                _vset = {p.name for p in (_vm.parameters or []) if p.name}
+                for _ in range(3):
+                    for _, _vd in _vm.filter(jt.VariableDeclarator):
+                        if (_vd.name not in _vset and _vd.initializer is not None
+                                and _is_tainted(_vd.initializer, _vset)):
+                            _vset.add(_vd.name)
+                _val_clean.setdefault(_vidx, set()).update(_vset)
+        except Exception:
+            _val_clean = {}
 
         # Per-method literal-only variable set: variables assigned ONLY from literals
         # (string/number constants) with NO method-call assignments in that method.
@@ -4274,7 +4431,7 @@ class JavaASTAnalyzer(BaseAnalyzer):
             if midx < 0:
                 return tainted
             if midx not in _eff_cache:
-                base = tainted - _mlc.get(midx, frozenset())
+                base = tainted - _mlc.get(midx, frozenset()) - _val_clean.get(midx, frozenset())
                 extra = _infile_extra_taint.get(midx, frozenset())
                 _eff_cache[midx] = base | extra
             return _eff_cache[midx]
@@ -4335,12 +4492,17 @@ class JavaASTAnalyzer(BaseAnalyzer):
                         _ipt_midx = _ii
                     else:
                         break
+                if _is_validator_method(_ipt_m):
+                    continue
                 _ipt_params = [getattr(p, "name", "") for p in (_ipt_m.parameters or [])]
                 _ipt_local.setdefault(_ipt_m.name, []).append((_ipt_midx, _ipt_params))
                 _ipt_nodes.setdefault(_ipt_midx, []).append(_ipt_m)
 
             for _, _ipc in tree.filter(jt.MethodInvocation):
                 if _node_line(_ipc) in dead_lines or _ipc.member not in _ipt_local:
+                    continue
+                _ipc_em = _enclosing_method(_node_line(_ipc))
+                if _ipc_em is not None and _is_validator_method(_ipc_em[2]):
                     continue
                 _ipc_args = _ipc.arguments or []
                 for _ipc_cm, _ipc_ps in _ipt_local[_ipc.member]:
