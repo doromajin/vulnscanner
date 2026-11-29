@@ -146,3 +146,13 @@ def test_reused_array_name_with_untainted_parts_is_clean():
     res = _one(body)
     cmd_lines = sorted(ln for r, ln in res if r == "JAST-CMD-002")
     assert len(cmd_lines) == 1  # only the vulnerable handler
+
+
+def test_null_initialised_variable_assigned_from_request_stays_tainted():
+    body = ("  @GetMapping(\"/n\")\n  public String n(HttpServletRequest req) {\n"
+            "    String nick = null;\n"
+            "    if (req.getParameter(\"a\") != null) {\n"
+            "      nick = req.getParameter(\"a\");\n"
+            "    }\n"
+            "    logger.info(\"nick \" + nick);\n    return \"\";\n  }\n")
+    assert "JAST-LOG-001" in _ids(_one(body))

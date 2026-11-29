@@ -3434,7 +3434,8 @@ def _compute_method_local_clean(
                 elif _is_tainted(init, tainted, const_ints):
                     _has_taint_pm[(vn, m)] = True
                     _taint_inits.setdefault((vn, m), []).append(init)
-                elif _is_plain_untainted_composite(init, tainted):
+                elif (not isinstance(init, (jt.Literal, jt.MemberReference))
+                        and _is_plain_untainted_composite(init, tainted)):
                     # `String[] cmd = {"ls", dir}` where `dir` was never tainted in this file:
                     # the globally tainted name is reassigned an untainted value here.
                     _has_literal_pm[(vn, m)] = True
