@@ -49,3 +49,47 @@ def test_response_entity_xss_no_cross_method_taint_leak():
     a = _re(mname="h1", stmts='String payload = String.format("<i>%s</i>", name);;return new ResponseEntity<>(payload, HttpStatus.OK);')
     b = _re(mname="h2", stmts='String payload = String.format("<i>%s</i>", HtmlUtils.htmlEscape(name));;return new ResponseEntity<>(payload, HttpStatus.OK);')
     assert _rules(a + "\n" + b).count("JAST-XSS-REST") == 1
+
+
+# ── 2. Open redirect through a 3xx status + Location header ──────────────────
+def _redir(stmts: str, params: str = "@RequestParam String to") -> list:
+    return _rules(f"  @GetMapping(\"/r\")\n  public ResponseEntity<?> r({params}) {{\n    "
+                  + stmts.replace(";;", ";\n    ") + "\n  }")
+
+
+def test_3xx_location_open_redirect_tp():
+    assert "JAST-REDIRECT-002" in _redir('HttpHeaders h = new HttpHeaders();;h.add("Location", to);;return new ResponseEntity<>(h, HttpStatus.FOUND);')
+    assert "JAST-REDIRECT-002" in _redir('return ResponseEntity.status(HttpStatus.SEE_OTHER).header(HttpHeaders.LOCATION, to).build();')
+    assert "JAST-REDIRECT-002" in _redir('HttpHeaders h = new HttpHeaders();;h.setLocation(URI.create(to));;return new ResponseEntity<>(h, HttpStatus.MOVED_PERMANENTLY);')
+    assert "JAST-REDIRECT-002" in _redir('MultiValueMap<String, String> h = new HttpHeaders();;h.put("Location", new ArrayList<>());;'
+                                         'h.get("Location").add(to);;return new ResponseEntity<>(h, HttpStatus.FOUND);')
+    assert "JAST-REDIRECT-002" in _redir('HttpHeaders h = new HttpHeaders();;h.add("Location", base + to);;return new ResponseEntity<>(h, HttpStatus.FOUND);',
+                                         params="@RequestParam String to, @RequestParam String base")
+
+
+def test_3xx_location_open_redirect_fp():
+    # fixed destination / indirect reference / fixed host prefix / no 3xx status / allow-list guard
+    assert "JAST-REDIRECT-002" not in _redir('HttpHeaders h = new HttpHeaders();;h.add("Location", "/home");;return new ResponseEntity<>(h, HttpStatus.FOUND);')
+    assert "JAST-REDIRECT-002" not in _redir('Map<String, String> m = new HashMap<>();;HttpHeaders h = new HttpHeaders();;h.add("Location", m.get(to));;return new ResponseEntity<>(h, HttpStatus.FOUND);')
+    assert "JAST-REDIRECT-002" not in _redir('HttpHeaders h = new HttpHeaders();;h.add("Location", "https://app.example.org/" + to);;return new ResponseEntity<>(h, HttpStatus.FOUND);')
+    assert "JAST-REDIRECT-002" not in _redir('HttpHeaders h = new HttpHeaders();;h.add("Location", "/app/" + to);;return new ResponseEntity<>(h, HttpStatus.FOUND);')
+    assert "JAST-REDIRECT-002" not in _redir('HttpHeaders h = new HttpHeaders();;h.add("Location", to);;return new ResponseEntity<>(h, HttpStatus.OK);')
+    assert "JAST-REDIRECT-002" not in _redir('HttpHeaders h = new HttpHeaders();;h.add("X-Next", to);;return new ResponseEntity<>(h, HttpStatus.FOUND);')
+
+
+def test_ssrf003_not_for_own_request_url():
+    from vulnscanner.analyzers.ssrf import SSRFAnalyzer
+    ok = "class A { void f(RequestEntity<String> requestEntity) throws Exception {\n  URL u = new URL(requestEntity.getUrl().toString());\n} }\n"
+    bad = "class A { void f(String s) throws Exception {\n  URL u = new URL(s);\n} }\n"
+    assert not [f for f in SSRFAnalyzer().analyze("A.java", ok) if f.rule_id == "SSRF-003"]
+    assert [f for f in SSRFAnalyzer().analyze("A.java", bad) if f.rule_id == "SSRF-003"]
+
+
+def test_3xx_location_fixed_prefix_builder_and_servlet_form():
+    assert "JAST-REDIRECT-002" not in _redir(
+        'StringBuilder u = new StringBuilder("/app/?v=1");;u.append("&t=").append(to);;HttpHeaders h = new HttpHeaders();;'
+        'h.add(HttpHeaders.LOCATION, u.toString());;return new ResponseEntity<>(h, HttpStatus.FOUND);')
+    src = ("import javax.servlet.http.*;\npublic class S {\n  void a(HttpServletRequest request, HttpServletResponse response) {\n"
+           "    String url = request.getParameter(\"url\");\n    response.setStatus(HttpServletResponse.SC_MOVED_PERMANENTLY);\n"
+           "    response.setHeader(\"Location\", url);\n  }\n}\n")
+    assert "JAST-REDIRECT-002" in [f.rule_id for f in JavaASTAnalyzer().analyze("S.java", src)]

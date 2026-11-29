@@ -1450,6 +1450,62 @@ def _method_local_reflect_set(meth, seed) -> set:
     return ts
 
 
+_REDIRECT_STATUS_NAMES = frozenset({
+    "FOUND", "MOVED_PERMANENTLY", "MOVED_TEMPORARILY", "SEE_OTHER", "TEMPORARY_REDIRECT", "PERMANENT_REDIRECT",
+    "SC_FOUND", "SC_MOVED_PERMANENTLY", "SC_MOVED_TEMPORARILY", "SC_SEE_OTHER", "SC_TEMPORARY_REDIRECT",
+})
+_REDIRECT_STATUS_CODES = frozenset({"301", "302", "303", "307", "308"})
+_LOCATION_SETTERS = frozenset({"add", "set", "put", "setHeader", "addHeader", "header", "putIfAbsent"})
+_URL_WRAPPERS = frozenset({"create", "fromUriString", "fromHttpUrl", "parse", "toString"})
+
+
+def _method_has_3xx_status(meth) -> bool:
+    """The method answers with a 3xx status: HttpStatus.FOUND, SC_MOVED_*, setStatus(302), status(303) ..."""
+    for _, n in meth:
+        if isinstance(n, jt.MemberReference) and n.member in _REDIRECT_STATUS_NAMES:
+            return True
+        if isinstance(n, jt.MethodInvocation) and n.member in ("setStatus", "status", "valueOf") and n.arguments:
+            a = n.arguments[0]
+            if isinstance(a, jt.Literal) and str(a.value) in _REDIRECT_STATUS_CODES:
+                return True
+    return False
+
+
+def _is_location_key(a, names) -> bool:
+    if isinstance(a, jt.Literal):
+        return str(a.value).strip('"').lower() == "location"
+    return isinstance(a, jt.MemberReference) and a.member in names
+
+
+def _location_value_tainted(a, ts, fixed_vars=frozenset()) -> bool:
+    """The Location value is request data, not behind a fixed same-site/absolute prefix."""
+    if isinstance(a, jt.ClassCreator) and _type_name(a.type) in ("URI", "URL") and a.arguments:
+        return _location_value_tainted(a.arguments[0], ts, fixed_vars)
+    if isinstance(a, jt.MethodInvocation) and a.member in _URL_WRAPPERS:
+        if a.member == "toString" and not a.arguments:
+            return str(a.qualifier or "").split(".")[0] not in fixed_vars and _local_reflects(a, ts)
+        if a.arguments:
+            return _location_value_tainted(a.arguments[0], ts, fixed_vars)
+    if isinstance(a, jt.MemberReference) and not a.qualifier and a.member in fixed_vars:
+        return False
+    if _url_fixed_origin(a):
+        return False
+    return _local_reflects(a, ts)
+
+
+def _fixed_origin_locals(meth) -> set:
+    """Locals initialised with a URL whose origin is fixed by a literal prefix (also via a StringBuilder)."""
+    out = set()
+    for _, lv in meth.filter(jt.LocalVariableDeclaration):
+        for d in lv.declarators:
+            ini = d.initializer
+            if isinstance(ini, jt.ClassCreator) and _type_name(ini.type) in ("StringBuilder", "StringBuffer")                     and ini.arguments:
+                ini = ini.arguments[0]
+            if ini is not None and _url_fixed_origin(ini):
+                out.add(d.name)
+    return out
+
+
 def _response_entity_body(expr):
     """The body argument of `new ResponseEntity<>(body, ...)`, `ResponseEntity.ok(body)` or
     `ResponseEntity.<status>().body(body)`; None when expr is not such an expression."""
@@ -4868,6 +4924,46 @@ class JavaASTAnalyzer(BaseAnalyzer):
                         _add(node, VulnType.OPEN_REDIRECT, Severity.HIGH, "JAST-REDIRECT-001",
                              "response.sendRedirect() with user-controlled URL — open redirect; "
                              "validate against a whitelist of allowed destinations")
+        except Exception:
+            pass
+
+        # Open redirect via 3xx status + Location header built from request data (Spring ResponseEntity /
+        # HttpHeaders / servlet setStatus+setHeader).
+        try:
+            _loc_names = {"LOCATION"}
+            for _, _fd in tree.filter(jt.FieldDeclaration):
+                for _d in _fd.declarators:
+                    if isinstance(_d.initializer, jt.Literal) and str(_d.initializer.value).strip('"').lower() == "location":
+                        _loc_names.add(_d.name)
+            for _, meth in tree.filter(jt.MethodDeclaration):
+                if meth.body is None or not _method_has_3xx_status(meth):
+                    continue
+                _mline = _node_line(meth) or 0
+                _pnames = {p.name for p in (meth.parameters or ())}
+                _seed = _eff_tainted(_mline) & _pnames
+                _mts = _method_local_reflect_set(meth, _seed)
+                _fixed = _fixed_origin_locals(meth)
+                for _, inv in meth.filter(jt.MethodInvocation):
+                    _il = _node_line(inv)
+                    if not _il or _il in dead_lines:
+                        continue
+                    _ts = _mts - (_seed - _eff_tainted(_il))
+                    for cand in [inv] + [x for x in (inv.selectors or ()) if isinstance(x, jt.MethodInvocation)]:
+                        _args = cand.arguments or []
+                        _val = None
+                        if cand.member in _LOCATION_SETTERS and len(_args) >= 2 and _is_location_key(_args[0], _loc_names):
+                            _val = _args[1]
+                        elif cand.member in ("location", "setLocation") and len(_args) == 1:
+                            _val = _args[0]
+                        elif cand.member == "get" and _args and _is_location_key(_args[0], _loc_names):
+                            for sel in [x for x in (cand.selectors or ()) if isinstance(x, jt.MethodInvocation)]:
+                                if sel.member == "add" and sel.arguments:
+                                    _val = sel.arguments[0]
+                        if _val is not None and _location_value_tainted(_val, _ts, _fixed):
+                            _add(inv, VulnType.OPEN_REDIRECT, Severity.HIGH, "JAST-REDIRECT-002",
+                                 "3xx response whose Location header comes from request data — open redirect; "
+                                 "allowlist the destination or map a key to a fixed URL",
+                                 line_override=_il)
         except Exception:
             pass
 
