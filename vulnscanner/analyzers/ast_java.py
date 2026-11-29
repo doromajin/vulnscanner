@@ -22,7 +22,7 @@ except ImportError:
     _HAS_JAVALANG = False
 
 from vulnscanner.analyzers.base import BaseAnalyzer
-from vulnscanner.analyzers.java_xxe import factory_var as _xxe_factory_var, is_hardened as _xxe_is_hardened, method_region as _xxe_method_region
+from vulnscanner.analyzers.java_xxe import factory_var as _xxe_factory_var, is_hardened as _xxe_is_hardened, method_region as _xxe_method_region, parses_only_trusted_resource as _xxe_trusted_resource
 from vulnscanner.models import Finding, Severity, VulnType
 
 
@@ -6174,6 +6174,7 @@ class JavaASTAnalyzer(BaseAnalyzer):
         # and the same method does not harden that parser.
         try:
             _xx_lines = content.splitlines()
+            _xx_params = {p.name for _, p in tree.filter(jt.FormalParameter)}
             for _, node in tree.filter(jt.MethodInvocation):
                 if node.member in ("newInstance", "newFactory") and str(node.qualifier or "") in _XXE_FACTORIES:
                     _xl = _node_line(node)
@@ -6181,6 +6182,8 @@ class JavaASTAnalyzer(BaseAnalyzer):
                         continue
                     _src = _xx_lines[_xl - 1] if 0 < _xl <= len(_xx_lines) else ""
                     if _xxe_is_hardened(_xx_lines, _xl, _xxe_factory_var(_src)):
+                        continue
+                    if _xxe_trusted_resource(_xx_lines, _xl, _eff_tainted(_xl) | _xx_params):
                         continue
                     _add(node, VulnType.XXE, Severity.HIGH, "JAST-XXE-001",
                          f"{node.qualifier}.{node.member}() without XXE hardening — "

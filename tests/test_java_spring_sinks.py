@@ -149,3 +149,42 @@ def test_request_uri_path_authorization():
     assert "JAST-AUTH-URI-001" not in _r3('if (request.getServletPath().startsWith("/admin")) { return "no"; }', p)
     assert "JAST-AUTH-URI-001" not in _r3('if (request.getRequestURI().startsWith("/static")) { return "no"; }', p)
     assert "JAST-AUTH-URI-001" not in _r3('log(request.getRequestURI());', p)
+
+
+# ── 4. FP suppression: XXE on a classpath resource; password-hash severity cap ─
+def _xxe(stmts: str) -> set:
+    src = ("import javax.xml.parsers.*;\nimport org.springframework.core.io.ClassPathResource;\nimport java.io.*;\n"
+           "public class P {\n  @org.springframework.web.bind.annotation.GetMapping(\"/l\")\n"
+           "  void load(@org.springframework.web.bind.annotation.RequestParam String userPath, javax.servlet.http.HttpServletRequest request) throws Exception {\n    "
+           + stmts.replace(";; ", ";\n    ") + "\n  }\n}\n")
+    return {f.rule_id for f in JavaASTAnalyzer().analyze("P.java", src)}
+
+
+def test_xxe_trusted_classpath_resource_fp():
+    assert "JAST-XXE-001" not in _xxe(
+        'ClassPathResource res = new ClassPathResource("conf" + File.separator + "domains.xml");; '
+        'DocumentBuilderFactory dbf = DocumentBuilderFactory.newInstance();; '
+        'dbf.newDocumentBuilder().parse(res.getInputStream());')
+    assert "JAST-XXE-001" not in _xxe(
+        'DocumentBuilderFactory dbf = DocumentBuilderFactory.newInstance();; '
+        'dbf.newDocumentBuilder().parse(getClass().getResourceAsStream("/conf/a.xml"));')
+
+
+def test_xxe_request_data_or_unknown_input_still_reported():
+    assert "JAST-XXE-001" in _xxe(
+        'DocumentBuilderFactory dbf = DocumentBuilderFactory.newInstance();; '
+        'dbf.newDocumentBuilder().parse(request.getInputStream());')
+    assert "JAST-XXE-001" in _xxe(
+        'ClassPathResource res = new ClassPathResource(userPath);; DocumentBuilderFactory dbf = DocumentBuilderFactory.newInstance();; '
+        'dbf.newDocumentBuilder().parse(res.getInputStream());')
+    assert "JAST-XXE-001" in _xxe(
+        'DocumentBuilderFactory dbf = DocumentBuilderFactory.newInstance();; '
+        'dbf.newDocumentBuilder().parse(new File(userPath));')
+
+
+def test_password_md5_severity_capped_at_high():
+    from vulnscanner.analyzers.weak_crypto import WeakCryptoAnalyzer
+    from vulnscanner.models import Severity
+    fs = [f for f in WeakCryptoAnalyzer().analyze("a.php", '<?php $h = md5($password);\n') if f.rule_id == "WCRYPTO-004"]
+    assert fs and all(f.severity == Severity.HIGH for f in fs)
+    assert not [f for f in WeakCryptoAnalyzer().analyze("a.php", '<?php $h = hash("sha256", $password);\n') if f.rule_id == "WCRYPTO-004"]
