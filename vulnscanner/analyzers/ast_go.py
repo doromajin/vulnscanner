@@ -125,6 +125,9 @@ _OS_SINKS = frozenset({
     "Mkdir", "MkdirAll", "Stat", "Lstat",
 })
 _FILEPATH_SINKS = frozenset({"Join", "Abs", "EvalSymlinks"})
+# Framework context helpers that serve a file from a path argument (gin File/FileAttachment,
+# echo File/Attachment/Inline, fiber SendFile/Download)
+_CTX_FILE_METHODS = frozenset({"File", "FileAttachment", "Attachment", "Inline", "SendFile", "Download"})
 _HTTP_SSRF_METHODS = frozenset({"Get", "Post", "Head", "PostForm"})
 # Log injection: standard library and common third-party log packages
 # `.Parse(x)` is a template sink only in a file that imports a template package, and never as
@@ -546,6 +549,56 @@ def _seed_callee_params(roots, scopes, tainted_funcs, defs, method_defs) -> bool
     return changed
 
 
+# A callback table entry (``{Handler: fn}``, ``{Wrapper: func(opaque any, in string) ...}``): the
+# framework calls the callback with request data, so its string parameters are untrusted.
+_CALLBACK_KEY_RE = re.compile(r"handler|func|fn|callback|wrapper|hook|endpoint|route", re.IGNORECASE)
+
+
+def _string_param_names(func_node) -> list[str]:
+    """Names of the parameters declared with the plain ``string`` type."""
+    params_node = func_node.child_by_field_name("parameters")
+    out: list[str] = []
+    if params_node is None:
+        return out
+    for param in params_node.named_children:
+        if param.type != "parameter_declaration":
+            continue
+        t = param.child_by_field_name("type")
+        if t is not None and t.text == b"string":
+            out.extend(n.text.decode("utf-8", errors="replace") for n in param.children_by_field_name("name")
+                       if n.text != b"_")
+    return out
+
+
+def _seed_callback_params(root, roots, scopes, defs, method_defs) -> None:
+    """Taint the string parameters of functions registered in callback tables."""
+    for node in _walk(root):
+        if node.type != "keyed_element" or len(node.named_children) < 2:
+            continue
+        key, val = node.named_children[0], node.named_children[-1]
+        if key.type != "literal_element" or not _CALLBACK_KEY_RE.search(key.text.decode("utf-8", errors="replace")):
+            continue
+        inner = val.named_children[0] if val.type == "literal_element" and val.named_children else val
+        if inner.type == "func_literal":
+            owner = inner.parent
+            while owner is not None and owner.type not in _FUNC_DECLS and owner.type != "source_file":
+                owner = owner.parent
+            if owner is not None and owner.id in scopes:
+                for nm in _string_param_names(inner):
+                    scopes[owner.id].add(nm)
+            continue
+        if inner.type == "identifier":
+            targets = defs.get(inner.text.decode("utf-8", errors="replace"), ())
+        elif inner.type == "selector_expression":
+            f = inner.child_by_field_name("field")
+            targets = method_defs.get(f.text.decode("utf-8", errors="replace"), ()) if f is not None else ()
+        else:
+            continue
+        for _names, def_node in targets:
+            for nm in _string_param_names(def_node):
+                scopes[def_node.id].add(nm)
+
+
 def _build_taint_scoped(root):
     """Fixed-point taint collection (max 8 passes), one local set per function.
 
@@ -567,6 +620,7 @@ def _build_taint_scoped(root):
         entry = (_decl_param_names(r), r)
         target = defs if r.type == "function_declaration" else method_defs
         target.setdefault(name_node.text.decode("utf-8", errors="replace"), []).append(entry)
+    _seed_callback_params(root, roots, scopes, defs, method_defs)
     for _ in range(8):
         changed = False
         for r in roots:
@@ -865,6 +919,21 @@ def _check_sinks(
                       VulnType.OPEN_REDIRECT, Severity.MEDIUM,
                       "GOAST-REDIR-001",
                       "User-controlled URL flows into http.Redirect() — open redirect risk")
+
+        # ── Gin / Echo / Fiber context: c.File(path), c.Redirect(code, url) ──
+        elif pkg in _CTX_NAMES and len(chain) == 2 and method in _CTX_FILE_METHODS:
+            if arg_nodes and taint_check(arg_nodes[0]):
+                _emit(findings, seen, file_path, line, lines, repo_url,
+                      VulnType.PATH_TRAVERSAL, Severity.HIGH,
+                      "GOAST-PATH-001",
+                      f"User-controlled path flows into {pkg}.{method}() — path traversal risk")
+        elif pkg in _CTX_NAMES and len(chain) == 2 and method == "Redirect":
+            # gin/echo: Redirect(code, url); fiber: Redirect(url [, code])
+            if any(taint_check(a) for a in arg_nodes[:2]):
+                _emit(findings, seen, file_path, line, lines, repo_url,
+                      VulnType.OPEN_REDIRECT, Severity.MEDIUM,
+                      "GOAST-REDIR-001",
+                      "User-controlled URL flows into the framework Redirect() — open redirect risk")
 
         # ── XSS via unsafe HTML conversion: template.HTML(tainted) ───────
         elif pkg == "template" and method == "HTML":
