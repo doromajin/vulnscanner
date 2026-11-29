@@ -19,6 +19,7 @@ Rule IDs (GOAST-*):
   GOAST-REDIR-001 Open redirect (http.Redirect with user-controlled URL)
   GOAST-TMPL-001  XSS via template.HTML() type conversion (escaping bypass)
   GOAST-LOG-001   Log injection (log.Printf/Println with user-controlled data)
+  GOAST-CMD-002 / SQL-002 / SSRF-002  structural (taint-free) shell -c / built SQL / non-constant URL
   GOAST-SSTI-001  SSTI via template.New("").Parse(tainted) — user-controlled template
 """
 from __future__ import annotations
@@ -124,6 +125,9 @@ _OS_SINKS = frozenset({
     "Mkdir", "MkdirAll", "Stat", "Lstat",
 })
 _FILEPATH_SINKS = frozenset({"Join", "Abs", "EvalSymlinks"})
+# Framework context helpers that serve a file from a path argument (gin File/FileAttachment,
+# echo File/Attachment/Inline, fiber SendFile/Download)
+_CTX_FILE_METHODS = frozenset({"File", "FileAttachment", "Attachment", "Inline", "SendFile", "Download"})
 _HTTP_SSRF_METHODS = frozenset({"Get", "Post", "Head", "PostForm"})
 # Log injection: standard library and common third-party log packages
 # `.Parse(x)` is a template sink only in a file that imports a template package, and never as
@@ -545,6 +549,56 @@ def _seed_callee_params(roots, scopes, tainted_funcs, defs, method_defs) -> bool
     return changed
 
 
+# A callback table entry (``{Handler: fn}``, ``{Wrapper: func(opaque any, in string) ...}``): the
+# framework calls the callback with request data, so its string parameters are untrusted.
+_CALLBACK_KEY_RE = re.compile(r"handler|func|fn|callback|wrapper|hook|endpoint|route", re.IGNORECASE)
+
+
+def _string_param_names(func_node) -> list[str]:
+    """Names of the parameters declared with the plain ``string`` type."""
+    params_node = func_node.child_by_field_name("parameters")
+    out: list[str] = []
+    if params_node is None:
+        return out
+    for param in params_node.named_children:
+        if param.type != "parameter_declaration":
+            continue
+        t = param.child_by_field_name("type")
+        if t is not None and t.text == b"string":
+            out.extend(n.text.decode("utf-8", errors="replace") for n in param.children_by_field_name("name")
+                       if n.text != b"_")
+    return out
+
+
+def _seed_callback_params(root, roots, scopes, defs, method_defs) -> None:
+    """Taint the string parameters of functions registered in callback tables."""
+    for node in _walk(root):
+        if node.type != "keyed_element" or len(node.named_children) < 2:
+            continue
+        key, val = node.named_children[0], node.named_children[-1]
+        if key.type != "literal_element" or not _CALLBACK_KEY_RE.search(key.text.decode("utf-8", errors="replace")):
+            continue
+        inner = val.named_children[0] if val.type == "literal_element" and val.named_children else val
+        if inner.type == "func_literal":
+            owner = inner.parent
+            while owner is not None and owner.type not in _FUNC_DECLS and owner.type != "source_file":
+                owner = owner.parent
+            if owner is not None and owner.id in scopes:
+                for nm in _string_param_names(inner):
+                    scopes[owner.id].add(nm)
+            continue
+        if inner.type == "identifier":
+            targets = defs.get(inner.text.decode("utf-8", errors="replace"), ())
+        elif inner.type == "selector_expression":
+            f = inner.child_by_field_name("field")
+            targets = method_defs.get(f.text.decode("utf-8", errors="replace"), ()) if f is not None else ()
+        else:
+            continue
+        for _names, def_node in targets:
+            for nm in _string_param_names(def_node):
+                scopes[def_node.id].add(nm)
+
+
 def _build_taint_scoped(root):
     """Fixed-point taint collection (max 8 passes), one local set per function.
 
@@ -566,6 +620,7 @@ def _build_taint_scoped(root):
         entry = (_decl_param_names(r), r)
         target = defs if r.type == "function_declaration" else method_defs
         target.setdefault(name_node.text.decode("utf-8", errors="replace"), []).append(entry)
+    _seed_callback_params(root, roots, scopes, defs, method_defs)
     for _ in range(8):
         changed = False
         for r in roots:
@@ -865,6 +920,21 @@ def _check_sinks(
                       "GOAST-REDIR-001",
                       "User-controlled URL flows into http.Redirect() — open redirect risk")
 
+        # ── Gin / Echo / Fiber context: c.File(path), c.Redirect(code, url) ──
+        elif pkg in _CTX_NAMES and len(chain) == 2 and method in _CTX_FILE_METHODS:
+            if arg_nodes and taint_check(arg_nodes[0]):
+                _emit(findings, seen, file_path, line, lines, repo_url,
+                      VulnType.PATH_TRAVERSAL, Severity.HIGH,
+                      "GOAST-PATH-001",
+                      f"User-controlled path flows into {pkg}.{method}() — path traversal risk")
+        elif pkg in _CTX_NAMES and len(chain) == 2 and method == "Redirect":
+            # gin/echo: Redirect(code, url); fiber: Redirect(url [, code])
+            if any(taint_check(a) for a in arg_nodes[:2]):
+                _emit(findings, seen, file_path, line, lines, repo_url,
+                      VulnType.OPEN_REDIRECT, Severity.MEDIUM,
+                      "GOAST-REDIR-001",
+                      "User-controlled URL flows into the framework Redirect() — open redirect risk")
+
         # ── XSS via unsafe HTML conversion: template.HTML(tainted) ───────
         elif pkg == "template" and method == "HTML":
             if arg_nodes and taint_check(arg_nodes[0]):
@@ -942,6 +1012,191 @@ def _check_cross_file_sinks(
     return findings
 
 
+# ── Structural (taint-free) sinks, gosec G107 / G201 / G202 / G204 equivalents ─
+#
+# These need no request source: a shell run with a non-literal script, a SQL statement
+# assembled by formatting / concatenation, or an HTTP request to a non-constant host is risky
+# whatever feeds it.  They are reported at MEDIUM, below the taint-confirmed GOAST-*-001 rules.
+
+_STR_LITERALS = ("interpreted_string_literal", "raw_string_literal")
+_SQL_START_RE = re.compile(r"^\s*(?:select|insert|update|delete|replace|with|create|drop|alter|truncate)\b",
+                           re.IGNORECASE)
+_SQL_RECEIVER_RE = re.compile(r"^(?:db|tx|conn|sql|stmt|database)\w*$|\w(?:DB|Tx|Conn|Stmt)$", re.IGNORECASE)
+_URL_HOST_RE = re.compile(r"^\s*(?:https?:)?//[^/%?#\s]+", re.IGNORECASE)
+_SHELL_C_PROGRAMS = frozenset({"sh", "bash", "zsh", "dash", "ksh", "cmd", "powershell", "pwsh"})
+_SHELL_C_FLAGS = frozenset({"-c", "/c", "-command", "/k"})
+
+
+def _str_literal_text(node) -> str | None:
+    if node is not None and node.type in _STR_LITERALS:
+        return node.text.decode("utf-8", errors="replace")[1:-1]
+    return None
+
+
+def _const_names(root) -> frozenset[str]:
+    """Names declared in ``const`` blocks anywhere in the file."""
+    names: set[str] = set()
+    for n in _walk(root):
+        if n.type == "const_spec":
+            for nm in n.children_by_field_name("name"):
+                names.add(nm.text.decode("utf-8", errors="replace"))
+    return frozenset(names)
+
+
+def _plus_parts(node) -> list:
+    """Operands of a left-associative ``a + b + c`` chain."""
+    if node.type == "binary_expression":
+        op = node.child_by_field_name("operator")
+        if op is not None and op.text == b"+":
+            return _plus_parts(node.child_by_field_name("left")) + _plus_parts(node.child_by_field_name("right"))
+    return [node]
+
+
+def _built_string(node, built: dict[str, str]):
+    """Leading literal text when node assembles a string from literal + non-literal parts, else None."""
+    if node is None:
+        return None
+    if node.type == "identifier":
+        return built.get(node.text.decode("utf-8", errors="replace"))
+    if node.type == "parenthesized_expression" and node.named_children:
+        return _built_string(node.named_children[0], built)
+    if node.type == "call_expression":
+        chain = _selector_chain(node.child_by_field_name("function"))
+        if chain[-2:] == ["fmt", "Sprintf"]:
+            args = list(node.child_by_field_name("arguments").named_children)
+            lead = _str_literal_text(args[0]) if args else None
+            if lead is not None and any(a.type not in _STR_LITERALS for a in args[1:]):
+                return lead
+        return None
+    if node.type == "binary_expression":
+        parts = _plus_parts(node)
+        if len(parts) > 1 and any(p.type not in _STR_LITERALS for p in parts):
+            return _str_literal_text(parts[0]) or ""
+    return None
+
+
+def _collect_built(root) -> dict[str, str]:
+    """Names assigned a formatted / concatenated string in this scope (name -> leading literal)."""
+    built: dict[str, str] = {}
+    for _ in range(3):
+        grew = False
+        for n in _walk_scope(root):
+            if n.type not in ("short_var_declaration", "assignment_statement") or len(n.named_children) < 2:
+                continue
+            lhs, rhs = n.named_children[0], n.named_children[-1]
+            names, exprs = _lhs_names(lhs), list(rhs.named_children)
+            op = n.child_by_field_name("operator")
+            if op is not None and op.text == b"+=":
+                for nm in names:
+                    if nm not in built:
+                        built[nm] = ""
+                        grew = True
+                continue
+            for i, nm in enumerate(names):
+                lead = _built_string(exprs[i], built) if i < len(exprs) else None
+                if lead is not None and nm not in built:
+                    built[nm] = lead
+                    grew = True
+        if not grew:
+            break
+    return built
+
+
+_UNTRUSTED_NAME_RE = re.compile(r"user|input|untrusted|param|payload|request|query", re.IGNORECASE)
+
+
+def _literal_names(scope) -> frozenset[str]:
+    """Locals in this scope only ever bound to a string literal, unless named like external input."""
+    lit: set[str] = set()
+    other: set[str] = set()
+    for n in _walk_scope(scope):
+        if n.type not in ("short_var_declaration", "assignment_statement", "var_spec") :
+            continue
+        if n.type == "var_spec":
+            names = [x.text.decode("utf-8", errors="replace") for x in n.children_by_field_name("name")]
+            val = n.child_by_field_name("value")
+            exprs = list(val.named_children) if val is not None else []
+        else:
+            if len(n.named_children) < 2:
+                continue
+            names, exprs = _lhs_names(n.named_children[0]), list(n.named_children[-1].named_children)
+        for i, nm in enumerate(names):
+            (lit if i < len(exprs) and exprs[i].type in _STR_LITERALS else other).add(nm)
+    return frozenset(x for x in lit - other if not _UNTRUSTED_NAME_RE.search(x))
+
+
+def _check_structural_sinks(root, file_path, lines, repo_url) -> list[Finding]:
+    findings: list[Finding] = []
+    seen: set[tuple] = set()
+    consts = _const_names(root)
+    scopes = [root] + [n for n in _walk(root) if n.type in _FUNC_DECLS]
+
+    for scope in scopes:
+        built = _collect_built(scope)
+        lits = consts | _literal_names(scope)
+
+        def is_literal(a) -> bool:
+            return a.type in _STR_LITERALS or a.type in ("int_literal", "nil") or (
+                a.type == "identifier" and a.text.decode("utf-8", errors="replace") in lits)
+
+        for node in _walk_scope(scope):
+            if node.type != "call_expression":
+                continue
+            fn = node.child_by_field_name("function")
+            args = node.child_by_field_name("arguments")
+            if fn is None or args is None:
+                continue
+            chain = _selector_chain(fn)
+            if len(chain) < 2:
+                continue
+            pkg, method = chain[0], chain[-1]
+            line = node.start_point[0] + 1
+            a = list(args.named_children)
+
+            # G204: <shell> -c <non-literal script>
+            if pkg == "exec" and method in ("Command", "CommandContext"):
+                s = 1 if method == "CommandContext" else 0
+                prog = _literal_program_name(a[s]) if len(a) > s else None
+                flag = _str_literal_text(a[s + 1]) if len(a) > s + 1 else None
+                if (prog in _SHELL_C_PROGRAMS and flag is not None and flag.lower() in _SHELL_C_FLAGS
+                        and len(a) > s + 2 and not is_literal(a[s + 2])):
+                    _emit(findings, seen, file_path, line, lines, repo_url,
+                          VulnType.COMMAND_INJECTION, Severity.MEDIUM, "GOAST-CMD-002",
+                          f"exec.{method}() runs a shell with a non-literal script — command injection "
+                          "risk if any part of it is attacker-influenced")
+
+            # G201 / G202: SQL statement built by formatting / concatenation
+            elif method in _SQL_METHODS and a and _SQL_RECEIVER_RE.match(chain[-2]):
+                qi = 1 if method.endswith("Context") and len(a) > 1 else 0
+                q = a[qi]
+                lead = _built_string(q, built)
+                # A statement that also carries bind arguments is dynamic SQL structure with
+                # placeholders (``query, args...``), not value injection - leave it alone.
+                if lead is not None and len(a) == qi + 1 and _SQL_START_RE.match(lead):
+                    _emit(findings, seen, file_path, line, lines, repo_url,
+                          VulnType.SQL_INJECTION, Severity.MEDIUM, "GOAST-SQL-002",
+                          f"SQL statement passed to {chain[-2]}.{method}() is built by string "
+                          "formatting / concatenation — use placeholders")
+
+            # G107: request to a non-constant URL
+            elif pkg == "http" and len(chain) == 2 and method in (_HTTP_SSRF_METHODS | {"NewRequest"}):
+                idx = 1 if method == "NewRequest" else 0
+                u = a[idx] if len(a) > idx else None
+                if u is None or is_literal(u):
+                    continue
+                lead = _built_string(u, built)
+                if lead is not None:
+                    if _URL_HOST_RE.match(lead):
+                        continue  # fixed host, only the path / query varies
+                elif u.type not in ("identifier", "call_expression"):
+                    continue
+                _emit(findings, seen, file_path, line, lines, repo_url,
+                      VulnType.SSRF, Severity.MEDIUM, "GOAST-SSRF-002",
+                      f"http.{method}() is called with a non-constant URL — SSRF risk if it is "
+                      "attacker-influenced; validate scheme and host")
+    return findings
+
+
 # ── Analyzer ──────────────────────────────────────────────────────────────────
 
 class GoASTAnalyzer(BaseAnalyzer):
@@ -965,13 +1220,17 @@ class GoASTAnalyzer(BaseAnalyzer):
         lines = content.splitlines()
         roots, scopes, tainted_funcs = _build_taint_scoped(tree.root_node)
 
-        findings: list[Finding] = []
+        findings: list[Finding] = _check_structural_sinks(tree.root_node, file_path, lines, repo_url)
         if tainted_funcs or any(scopes[r.id] for r in roots):
             for r in roots:
                 findings.extend(
                     _check_sinks(r, scopes[r.id], tainted_funcs, file_path, lines, repo_url,
                                  walker=_walk_scope)
                 )
+
+        confirmed = {(f.vuln_type, f.line_number) for f in findings if f.rule_id.endswith("-001")}
+        findings = [f for f in findings
+                    if not (f.rule_id.endswith("-002") and (f.vuln_type, f.line_number) in confirmed)]
 
         cf_ctx = _get_go_cf_ctx()
         if cf_ctx and cf_ctx.confirmed_tainted_params:
