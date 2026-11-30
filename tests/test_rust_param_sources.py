@@ -194,3 +194,60 @@ async fn h(Query(q): Query<Args>) {
 '''
     fs = [f for f in _scan(src) if f.rule_id == "RAST-CMD-001"]
     assert fs and fs[0].severity.name == "CRITICAL"
+
+
+# ── Cross-file seeding ────────────────────────────────────────────────────────
+
+_API = '''
+async fn post_process(Json(request): Json<Req>) {
+    runner.run_vulnerable(&request.artifact_name).unwrap();
+}
+'''
+_LIB = '''
+use std::process::Command;
+impl Runner {
+    pub fn run_vulnerable(&self, artifact_name: &str) -> std::io::Result<()> {
+        Command::new("sh").arg("-c").arg(artifact_name).output()?;
+        Ok(())
+    }
+    pub fn run_listed(&self, artifact_name: &str) -> std::io::Result<()> {
+        Command::new(&self.prog).arg(artifact_name).output()?;
+        Ok(())
+    }
+}
+'''
+
+
+@pytest.fixture
+def cross_file():
+    from vulnscanner.analyzers import ast_python, ast_rust
+    contents = {"api/main.rs": _API, "lib/lib.rs": _LIB}
+    ast_python.set_cross_file_context(contents)
+    ast_rust._rust_cf_cache["key"] = None
+    yield contents
+    ast_python.set_cross_file_context({})
+    ast_rust._rust_cf_cache["key"] = None
+
+
+def test_cross_file_tainted_arg_seeds_pub_callee(cross_file):
+    fs = [f for f in _scan(_LIB, "lib/lib.rs") if f.rule_id == "RAST-CMD-001"]
+    assert [f.severity.name for f in fs] == ["CRITICAL"]
+    assert fs[0].line_number == 5
+
+
+def test_cross_file_not_seeded_without_caller():
+    from vulnscanner.analyzers import ast_python, ast_rust
+    ast_python.set_cross_file_context({"lib/lib.rs": _LIB})
+    ast_rust._rust_cf_cache["key"] = None
+    try:
+        fs = [f for f in _scan(_LIB, "lib/lib.rs") if f.severity.name == "CRITICAL"]
+        assert not fs
+    finally:
+        ast_python.set_cross_file_context({})
+        ast_rust._rust_cf_cache["key"] = None
+
+
+def test_cross_file_non_shell_arg_not_critical(cross_file):
+    # run_listed is never called with tainted data and does not use a shell
+    fs = [f for f in _scan(_LIB, "lib/lib.rs") if f.line_number == 9]
+    assert not fs

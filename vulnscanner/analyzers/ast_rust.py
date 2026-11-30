@@ -15,6 +15,7 @@ Rule IDs (RAST-*):
 from __future__ import annotations
 
 import re
+import threading
 
 try:
     import tree_sitter_rust as _tsr
@@ -640,7 +641,8 @@ def _propagate(body_node, tainted: set[str]) -> bool:
 # ── Sink detection pass ───────────────────────────────────────────────────────
 
 def _detect_sinks(body_node, tainted: set[str], lines: list[str],
-                  file_path: str, findings: list[Finding], weak: bool = False) -> None:
+                  file_path: str, findings: list[Finding], weak: bool = False,
+                  cmd_shell_only: bool = False) -> None:
     """Check all call_expressions against sink definitions.
 
     weak=True is the parameter-source tier: only sinks whose receiver/scope is
@@ -695,7 +697,7 @@ def _detect_sinks(body_node, tainted: set[str], lines: list[str],
                 # .arg(tainted) in a Command builder chain
                 chain = _txt(recv) if recv is not None else ""
                 shell_chain = bool(_SHELL_CHAIN_RE.search(chain) and _SHELL_FLAG_RE.search(chain))
-                if (not weak or shell_chain) and args and any(_is_tainted(a, tainted) for a in args):
+                if (not (weak or cmd_shell_only) or shell_chain) and args and any(_is_tainted(a, tainted) for a in args):
                     _emit("RAST-CMD-001", VulnType.COMMAND_INJECTION, Severity.CRITICAL,
                           "Command injection: user-controlled argument passed to Command::arg()")
 
@@ -808,6 +810,7 @@ def _analyze_function(func_node, lines: list[str], file_path: str, findings: lis
                       strong_seed: "set[str] | None" = None,
                       weak_seed: "set[str] | None" = None) -> None:
     tainted: set[str] = set(strong_seed or ())
+    xfile = bool(strong_seed)
     _seed_function_params(func_node, tainted)
 
     body = func_node.child_by_field_name("body")
@@ -817,7 +820,7 @@ def _analyze_function(func_node, lines: list[str], file_path: str, findings: lis
     _fixpoint(body, tainted)
 
     local: list[Finding] = []
-    _detect_sinks(body, tainted, lines, file_path, local)
+    _detect_sinks(body, tainted, lines, file_path, local, cmd_shell_only=xfile)
     _detect_sql_strings(body, tainted, lines, file_path, local)
     findings.extend(local)
 
@@ -879,8 +882,10 @@ def _analyze_content(content: str, file_path: str) -> list[Finding]:
     funcs = [n for n in _walk(tree.root_node)
              if n.type == "function_item" and not _in_test_code(n)]
     weak = _weak_seeds(funcs)
+    xctx = _get_rust_cf_ctx()
     for node in funcs:
-        _analyze_function(node, lines, file_path, findings,
+        strong = _cross_file_seed(node, xctx) if xctx else None
+        _analyze_function(node, lines, file_path, findings, strong_seed=strong,
                           weak_seed=weak.get(node.id))
 
     return findings
@@ -961,6 +966,118 @@ def _weak_seeds(funcs: list) -> dict:
 
 
 # ── Analyzer class ────────────────────────────────────────────────────────────
+
+# ── Cross-file seeding (pub fn called from another file with a tainted argument) ──
+# Callee identity is (name, argument count): Rust method calls cannot be resolved without
+# type information, so only uncommon names defined at most _MAX_CF_DEFS times qualify.
+
+_MAX_CF_DEFS = 3
+_rust_cf_lock = threading.Lock()
+_rust_cf_cache: dict = {"key": None, "ctx": None}
+
+
+def _fn_params(func_node) -> list[tuple[str, bool]]:
+    """[(name, is_stringy)] per positional parameter (self excluded)."""
+    params = func_node.child_by_field_name("parameters")
+    out: list[tuple[str, bool]] = []
+    if params is None:
+        return out
+    for param in params.named_children:
+        if param.type != "parameter":
+            continue
+        pat = param.child_by_field_name("pattern")
+        type_node = param.child_by_field_name("type")
+        ok = (pat is not None and pat.type == "identifier" and type_node is not None
+              and _STRINGY_TYPE_RE.match(_txt(type_node).replace(" ", "")) is not None)
+        out.append((_txt(pat) if pat is not None else "", ok))
+    return out
+
+
+def _build_rust_cf_ctx(all_contents: dict) -> dict:
+    """{(fn name, arity): frozenset(param indices)} receiving a tainted argument from a caller
+    in some file. Roots are functions with web-extractor / Request parameters; the walk repeats
+    through the callees until stable."""
+    if not _TS_RUST_AVAILABLE:
+        return {}
+    funcs = []
+    defs: dict[tuple, list] = {}
+    keep = []
+    for path, content in all_contents.items():
+        if not path.endswith(".rs"):
+            continue
+        try:
+            tree = _rust_parser.parse(content.encode("utf-8", errors="replace"))
+        except Exception:
+            continue
+        keep.append(tree)
+        for n in _walk(tree.root_node):
+            if n.type != "function_item" or _in_test_code(n):
+                continue
+            nm = n.child_by_field_name("name")
+            if nm is None or n.child_by_field_name("body") is None:
+                continue
+            funcs.append((_txt(nm), n))
+            defs.setdefault((_txt(nm), _fn_arity(n)), []).append(n)
+    confirmed: dict[tuple, set[int]] = {}
+    for _ in range(4):
+        changed = False
+        for name, f in funcs:
+            seed: set[str] = set()
+            _seed_function_params(f, seed)
+            for idx in confirmed.get((name, _fn_arity(f)), ()):
+                plist = _fn_params(f)
+                if idx < len(plist) and plist[idx][0]:
+                    seed.add(plist[idx][0])
+            if not seed:
+                continue
+            body = f.child_by_field_name("body")
+            _fixpoint(body, seed)
+            for call in _walk(body):
+                if call.type != "call_expression":
+                    continue
+                cname = _call_fname(call)
+                cargs = _call_args(call)
+                targets = defs.get((cname, len(cargs)), [])
+                if not targets or len(targets) > _MAX_CF_DEFS or len(cname) < 4:
+                    continue
+                if not any(_is_pub(t) for t in targets):
+                    continue
+                for i, a in enumerate(cargs):
+                    if _is_tainted(a, seed) and any(
+                            i < len(_fn_params(t)) and _fn_params(t)[i][1] for t in targets):
+                        slot = confirmed.setdefault((cname, len(cargs)), set())
+                        if i not in slot:
+                            slot.add(i)
+                            changed = True
+        if not changed:
+            break
+    return {k: frozenset(v) for k, v in confirmed.items()}
+
+
+def _get_rust_cf_ctx() -> dict:
+    from vulnscanner.analyzers.ast_python import get_cross_file_contents
+    contents = get_cross_file_contents()
+    if not contents or not any(k.endswith(".rs") for k in contents):
+        return {}
+    key = (id(contents), len(contents))
+    with _rust_cf_lock:
+        if _rust_cf_cache["key"] != key:
+            _rust_cf_cache["ctx"] = _build_rust_cf_ctx(contents)
+            _rust_cf_cache["key"] = key
+        return _rust_cf_cache["ctx"]
+
+
+def _cross_file_seed(func_node, ctx: dict) -> "set[str] | None":
+    nm = func_node.child_by_field_name("name")
+    if nm is None or not _is_pub(func_node):
+        return None
+    idxs = ctx.get((_txt(nm), _fn_arity(func_node)))
+    if not idxs or _GUARD_RE.search(_txt(func_node)):
+        return None
+    plist = _fn_params(func_node)
+    names = {plist[i][0] for i in idxs if i < len(plist) and plist[i][1] and plist[i][0]}
+    return names or None
+
 
 class RustASTAnalyzer(BaseAnalyzer):
     """Rust AST taint analyzer (.rs)."""
