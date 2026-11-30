@@ -247,28 +247,104 @@ def _unwrap(node):
 
 # ── Taint state ───────────────────────────────────────────────────────────────
 
+def _pattern_names(node, out: set) -> None:
+    """Collect identifiers bound by a parameter / declarator name pattern."""
+    stack = [node]
+    while stack:
+        n = stack.pop()
+        if n.type in ("identifier", "shorthand_property_identifier_pattern"):
+            out.add(n.text.decode("utf-8", errors="replace"))
+        elif n.type == "pair_pattern":
+            v = n.child_by_field_name("value")
+            if v is not None:
+                stack.append(v)
+        elif n.type == "assignment_pattern":
+            left = n.child_by_field_name("left")
+            if left is not None:
+                stack.append(left)
+        elif n.type in ("type_annotation", "decorator"):
+            continue
+        else:
+            stack.extend(n.named_children)
+
+
+def _scope_bound_names(scope) -> frozenset:
+    """Names bound directly in *scope* (function params + declarators, not nested functions)."""
+    out: set[str] = set()
+    if scope.type in _JS_FUNCTION_TYPES:
+        params = scope.child_by_field_name("parameters") or scope.child_by_field_name("parameter")
+        if params is not None:
+            _pattern_names(params, out)
+    stack = list(scope.children)
+    while stack:
+        n = stack.pop()
+        if n.type in _JS_FUNCTION_TYPES:
+            continue
+        if n.type == "variable_declarator":
+            nm = n.child_by_field_name("name")
+            if nm is not None:
+                _pattern_names(nm, out)
+        stack.extend(n.children)
+    return frozenset(out)
+
+
 class _JSTaintState:
     """Accumulates taint for a single JS file across multiple passes."""
 
-    __slots__ = ("tainted", "tainted_funcs", "tainted_attrs")
+    __slots__ = ("tainted", "tainted_funcs", "tainted_attrs", "_declared")
 
     def __init__(self) -> None:
-        self.tainted: dict[str, tuple[int, str]] = {}    # var → (line, desc)
+        # var -> {scope node id -> (line, desc)}.  Taint is per function scope: a name tainted in
+        # one function does not leak into a sibling function that binds the same name.
+        self.tainted: dict[str, dict[int, tuple[int, str]]] = {}
         self.tainted_funcs: set[str] = set()              # function names
         self.tainted_attrs: set[str] = set()              # this.x attribute names
+        self._declared: dict[int, frozenset[str]] = {}    # scope node id -> names it binds
 
-    def mark(self, var: str, line: int, desc: str) -> bool:
-        if var not in self.tainted:
-            self.tainted[var] = (line, desc)
+    def _binds(self, scope, name: str) -> bool:
+        key = scope.id
+        names = self._declared.get(key)
+        if names is None:
+            names = self._declared[key] = _scope_bound_names(scope)
+        return name in names
+
+    def resolve_scope(self, name: str, node) -> int:
+        """Id of the scope whose binding of *name* is visible at *node* (module scope if unbound)."""
+        cur = node
+        root_id = None
+        while cur is not None:
+            root_id = cur.id
+            if (cur.type in _JS_FUNCTION_TYPES or cur.parent is None) and self._binds(cur, name):
+                return cur.id
+            cur = cur.parent
+        return root_id if root_id is not None else -1
+
+    def has(self, var: str, node) -> bool:
+        """Is *var*, as visible at *node*, tainted?"""
+        scopes = self.tainted.get(var)
+        return bool(scopes) and self.resolve_scope(var, node) in scopes
+
+    def mark(self, var: str, line: int, desc: str, node=None) -> bool:
+        sid = self.resolve_scope(var, node) if node is not None else -1
+        scopes = self.tainted.setdefault(var, {})
+        if sid not in scopes:
+            scopes[sid] = (line, desc)
             return True
         return False
+
+    def unmark(self, var: str, node) -> None:
+        scopes = self.tainted.get(var)
+        if scopes:
+            scopes.pop(self.resolve_scope(var, node), None)
+            if not scopes:
+                del self.tainted[var]
 
     def is_tainted_node(self, node) -> bool:
         """Return True if this AST node carries taint."""
         node = _unwrap(node)  # strips await / as / ! / parens
 
         if node.type == "identifier":
-            return node.text.decode("utf-8", errors="replace") in self.tainted
+            return self.has(node.text.decode("utf-8", errors="replace"), node)
 
         if node.type in ("member_expression", "subscript_expression"):
             if _is_request_source(node):
@@ -347,9 +423,9 @@ def _collect_declarations(root, state: _JSTaintState) -> bool:
 
             if name_node.type == "identifier":
                 var = name_node.text.decode()
-                if var not in state.tainted and state.is_tainted_node(val_node):
+                if not state.has(var, name_node) and state.is_tainted_node(val_node):
                     short = val_node.text.decode("utf-8", errors="replace")[:60]
-                    if state.mark(var, line, f"assigned from: {short}"):
+                    if state.mark(var, line, f"assigned from: {short}", name_node):
                         changed = True
 
             elif name_node.type == "object_pattern":
@@ -361,8 +437,8 @@ def _collect_declarations(root, state: _JSTaintState) -> bool:
                     short_rhs = val_node.text.decode("utf-8", errors="replace")[:40]
                     for child in name_node.named_children:
                         local = _extract_destruct_local(child)
-                        if local and local not in state.tainted:
-                            if state.mark(local, line, f"destructured from {short_rhs}"):
+                        if local and not state.has(local, name_node):
+                            if state.mark(local, line, f"destructured from {short_rhs}", name_node):
                                 changed = True
 
             elif name_node.type == "array_pattern":
@@ -371,8 +447,8 @@ def _collect_declarations(root, state: _JSTaintState) -> bool:
                     for child in name_node.named_children:
                         if child.type == "identifier":
                             local = child.text.decode()
-                            if local not in state.tainted:
-                                if state.mark(local, line, f"array destructured from {short_rhs}"):
+                            if not state.has(local, name_node):
+                                if state.mark(local, line, f"array destructured from {short_rhs}", name_node):
                                     changed = True
 
         # x = rhs  (re-assignment, not declaration)
@@ -386,10 +462,10 @@ def _collect_declarations(root, state: _JSTaintState) -> bool:
                 var = lhs.text.decode()
                 line = lhs.start_point[0] + 1
                 if _is_sanitizer(rhs_unwrapped):
-                    state.tainted.pop(var, None)
-                elif var not in state.tainted and state.is_tainted_node(rhs_unwrapped):
+                    state.unmark(var, lhs)
+                elif not state.has(var, lhs) and state.is_tainted_node(rhs_unwrapped):
                     short = rhs_unwrapped.text.decode("utf-8", errors="replace")[:60]
-                    if state.mark(var, line, f"reassigned from: {short}"):
+                    if state.mark(var, line, f"reassigned from: {short}", lhs):
                         changed = True
 
             # this.attr = tainted — class field assignment; attr becomes tainted
@@ -445,18 +521,18 @@ def _collect_declarations(root, state: _JSTaintState) -> bool:
                     # arrow_function with single identifier param: x => ...
                     if params.type == "identifier":
                         pname = params.text.decode("utf-8", errors="replace")
-                        if pname not in state.tainted:
+                        if not state.has(pname, params):
                             line = cb.start_point[0] + 1
-                            if state.mark(pname, line, f"promise .{method}() callback parameter"):
+                            if state.mark(pname, line, f"promise .{method}() callback parameter", params):
                                 changed = True
                     else:
                         # (x, y) => ... — take first named param
                         for p in params.named_children:
                             if p.type == "identifier":
                                 pname = p.text.decode("utf-8", errors="replace")
-                                if pname not in state.tainted:
+                                if not state.has(pname, p):
                                     line = p.start_point[0] + 1
-                                    if state.mark(pname, line, f"promise .{method}() callback parameter"):
+                                    if state.mark(pname, line, f"promise .{method}() callback parameter", p):
                                         changed = True
                                 break
                 break
@@ -605,9 +681,9 @@ def _collect_nestjs_params(root, state: _JSTaintState) -> bool:
                             child.child_by_field_name("pattern") or child.child_by_field_name("name")
                         if name_node and name_node.type == "identifier":
                             pname = name_node.text.decode("utf-8", errors="replace")
-                            if pname not in state.tainted:
+                            if not state.has(pname, name_node):
                                 line = name_node.start_point[0] + 1
-                                if state.mark(pname, line, f"Nest.js @{dec_name}() parameter"):
+                                if state.mark(pname, line, f"Nest.js @{dec_name}() parameter", name_node):
                                     changed = True
                         break
     return changed
