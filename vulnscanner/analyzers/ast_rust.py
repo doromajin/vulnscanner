@@ -343,6 +343,86 @@ def _has_fixed_host(node) -> bool:
     return ok and re.match(r"^[a-zA-Z][\w+.-]*://[^/{}\s]+/", lit) is not None
 
 
+# A bare `Request` parameter (tiny_http / rouille / hand-rolled frameworks) is not tainted
+# as a whole (`req.method()` is harmless); only its input accessors are. The parameter is
+# recorded in the taint set as "@req:<name>" so no signature has to change.
+_REQ_MARK = "@req:"
+_REQ_ACCESSOR_RE = re.compile(
+    r"query|param|header|body|form|cookie|arg|json|url|uri|path|input|payload|text", re.I)
+_REQ_ACCESSOR_EXCLUDE_RE = re.compile(r"^(?:set_|with_|is_|has_|into_response)", re.I)
+_BARE_REQUEST_RE = re.compile(r"^&?(?:mut)?(?:\w+::)*Request$")
+
+
+def _request_accessor_tainted(recv, fname: str, tainted: set[str]) -> bool:
+    node = recv
+    if node.type == "reference_expression":
+        node = next(iter(node.named_children), None)
+    if node is None or node.type != "identifier" or (_REQ_MARK + _txt(node)) not in tainted:
+        return False
+    return bool(_REQ_ACCESSOR_RE.search(fname)) and not _REQ_ACCESSOR_EXCLUDE_RE.match(fname)
+
+
+# ── Parameter sources (lower-confidence tier) ─────────────────────────────────
+_STRINGY_TYPE_RE = re.compile(
+    r"^&?(?:mut)?(?:'\w+)?(?:\w+::)*(?:String|str|Path|PathBuf|OsStr|OsString)$"
+    r"|^impl(?:AsRef<(?:\w+::)*(?:str|Path|OsStr)>|Into<(?:\w+::)*String>)$"
+    r"|^(?:\w+::)*Cow<'\w+,(?:\w+::)*str>$")
+# Evidence the function validates / normalises its input before using it: the whole
+# function is then left out of the parameter-source tier.
+_GUARD_RE = re.compile(
+    r"validat|sanit|escape|allow(?:ed|list|_list)|whitelist|is_safe|safe_|policy|"
+    r"starts_with|ends_with|Component::|ParentDir|\"\.\.\"|reject|ensure_|check_|verify|"
+    r"canonicalize|parse::<|\.parse\(|file_name\(|shell_words|shlex|quote|bind\(|\$1|\?1|"
+    r"is_alphanumeric|is_ascii_alphanumeric|chars\(\)\.all|matches!|Regex|contains\(", re.I)
+_PARAM_SOURCE_TAG = "[parameter source] "
+_SHELL_CHAIN_RE = re.compile(r'"(?:[\w/.]*/)?(?:sh|bash|zsh|dash|cmd|cmd\.exe|powershell|pwsh)"', re.I)
+_SHELL_FLAG_RE = re.compile(r'"(?:-c|/c|-Command)"', re.I)
+_FS_SCOPE_RE = re.compile(r"(?:^|::)(?:fs|File|OpenOptions)::")
+_FS_BARE: frozenset[str] = frozenset({
+    "read_to_string", "remove_file", "remove_dir", "remove_dir_all", "create_dir",
+    "create_dir_all", "read_dir"})
+# Parameter-source tier reports filesystem *mutation* only: reading a caller-named file
+# (config loaders, `load(path)`) is ordinary library behaviour.
+_PATH_MUTATING: frozenset[str] = frozenset({
+    "write", "remove_file", "remove_dir", "remove_dir_all", "create_dir", "create_dir_all",
+    "create", "create_new", "copy", "rename"})
+
+
+def _is_pub(func_node) -> bool:
+    return any(c.type == "visibility_modifier" for c in func_node.children)
+
+
+_PATH_TYPE_RE = re.compile(r"(?:Path|PathBuf|OsStr|OsString)(?:>|$)")
+
+
+def _stringy_params(func_node, roots: bool = False) -> list[tuple[int, str]]:
+    """(positional index excluding self, name) of String/&str/Path-like parameters.
+
+    roots=True drops Path-like types: a `&Path` parameter is normally a directory chosen by
+    the program, so it only becomes tainted when a caller passes it a tainted string."""
+    params = func_node.child_by_field_name("parameters")
+    out: list[tuple[int, str]] = []
+    if params is None:
+        return out
+    i = 0
+    for param in params.named_children:
+        if param.type != "parameter":
+            continue
+        type_node = param.child_by_field_name("type")
+        pat = param.child_by_field_name("pattern")
+        if type_node is not None and pat is not None and pat.type == "identifier" \
+                and not _txt(pat).startswith("_") \
+                and _STRINGY_TYPE_RE.match(_txt(type_node).replace(" ", ""))                 and not (roots and _PATH_TYPE_RE.search(_txt(type_node).replace(" ", ""))):
+            out.append((i, _txt(pat)))
+        i += 1
+    return out
+
+
+def _fn_arity(func_node) -> int:
+    params = func_node.child_by_field_name("parameters")
+    return 0 if params is None else sum(1 for c in params.named_children if c.type == "parameter")
+
+
 # ── Taint expression evaluator ────────────────────────────────────────────────
 
 def _is_tainted(node, tainted: set[str]) -> bool:
@@ -403,6 +483,14 @@ def _is_tainted(node, tainted: set[str]) -> bool:
         fname = _call_fname(node)
         args = _call_args(node)
         recv = _call_recv(node)
+
+        # base.join(tainted): the joined path carries the tainted part
+        if fname == "join" and recv is not None and any(_is_tainted(a, tainted) for a in args):
+            return True
+
+        # req.query_get("x"), req.header("y"): accessor on a bare `Request` handler parameter
+        if recv is not None and _request_accessor_tainted(recv, fname, tainted):
+            return True
 
         # Method on tainted receiver that propagates taint
         if fname in _PROPAGATING_METHODS:
@@ -479,7 +567,10 @@ def _seed_function_params(func_node, tainted: set[str]) -> None:
         # A request-extractor type means the bound names are user-controlled
         if _is_web_extractor_type(type_text):
             tainted.update(_param_pattern_names(param.child_by_field_name("pattern")))
-        # String / &str params in public handlers — too broad, skip
+        elif _BARE_REQUEST_RE.match(type_text.replace(" ", "")):
+            tainted.update(_REQ_MARK + n for n in
+                           _param_pattern_names(param.child_by_field_name("pattern")))
+        # String / &str params are a separate lower-confidence tier (_stringy_params)
 
 
 # ── Propagation pass ──────────────────────────────────────────────────────────
@@ -549,8 +640,11 @@ def _propagate(body_node, tainted: set[str]) -> bool:
 # ── Sink detection pass ───────────────────────────────────────────────────────
 
 def _detect_sinks(body_node, tainted: set[str], lines: list[str],
-                  file_path: str, findings: list[Finding]) -> None:
-    """Check all call_expressions against sink definitions."""
+                  file_path: str, findings: list[Finding], weak: bool = False) -> None:
+    """Check all call_expressions against sink definitions.
+
+    weak=True is the parameter-source tier: only sinks whose receiver/scope is
+    unambiguous (shell command chains, std::fs, HTTP clients) are considered."""
     seen: set[tuple] = set()
 
     for node in _walk(body_node):
@@ -576,7 +670,7 @@ def _detect_sinks(body_node, tainted: set[str], lines: list[str],
                 ))
 
         # SQL sinks
-        if fname in _SQL_SINKS:
+        if fname in _SQL_SINKS and not weak:
             arg_idx, desc = _SQL_SINKS[fname]
             # Method-call style: conn.execute(sql, params) → arg 0 of args is sql
             # Function-call style: sqlx::query(sql) → arg 0 is sql
@@ -599,7 +693,9 @@ def _detect_sinks(body_node, tainted: set[str], lines: list[str],
                           "Command injection: tainted string passed as command to Command::new()")
             elif fname in _CMD_ARG_FUNCS:
                 # .arg(tainted) in a Command builder chain
-                if args and any(_is_tainted(a, tainted) for a in args):
+                chain = _txt(recv) if recv is not None else ""
+                shell_chain = bool(_SHELL_CHAIN_RE.search(chain) and _SHELL_FLAG_RE.search(chain))
+                if (not weak or shell_chain) and args and any(_is_tainted(a, tainted) for a in args):
                     _emit("RAST-CMD-001", VulnType.COMMAND_INJECTION, Severity.CRITICAL,
                           "Command injection: user-controlled argument passed to Command::arg()")
 
@@ -640,7 +736,7 @@ def _detect_sinks(body_node, tainted: set[str], lines: list[str],
                     redir_arg = items[1]
         elif fname in _REDIRECT_FUNCS and args and recv is None and "Redirect" in fn_text:
             redir_arg = args[0]
-        if redir_arg is not None and _is_tainted(redir_arg, tainted) \
+        if redir_arg is not None and not weak and _is_tainted(redir_arg, tainted) \
                 and not _has_local_prefix(redir_arg):
             _emit("RAST-REDIR-001", VulnType.OPEN_REDIRECT, Severity.MEDIUM,
                   "Open redirect: user-controlled target used as redirect location")
@@ -658,12 +754,17 @@ def _detect_sinks(body_node, tainted: set[str], lines: list[str],
                     xss_arg = args[0]
         elif recv is None and args and (fname in ("Html", "RawHtml") or fn_text.endswith("reply::html")):
             xss_arg = args[0]
-        if xss_arg is not None and _is_tainted(xss_arg, tainted):
+        if xss_arg is not None and not weak and _is_tainted(xss_arg, tainted):
             _emit("RAST-XSS-001", VulnType.XSS, Severity.HIGH,
                   "XSS: user-controlled data embedded in an HTML response body without escaping")
 
         # Path traversal
-        if fname in _PATH_SINKS:
+        # A bare local helper named `canonicalize(..)` / `read(..)` is not std::fs.
+        fs_scoped = recv is not None or "::" in fn_text or fn_text in _FS_BARE
+        if weak:
+            fs_scoped = recv is None and fname in _PATH_MUTATING and (
+                _FS_SCOPE_RE.search(fn_text) is not None or fn_text in _FS_BARE)
+        if fname in _PATH_SINKS and fs_scoped:
             arg_idx, desc = _PATH_SINKS[fname]
             # Handle both free function (fs::open(path)) and method call styles
             check_args = args
@@ -697,23 +798,49 @@ def _detect_sql_strings(body_node, tainted: set[str], lines: list[str],
 
 # ── Top-level analysis ────────────────────────────────────────────────────────
 
-def _analyze_function(func_node, lines: list[str],
-                      file_path: str, findings: list[Finding]) -> None:
-    tainted: set[str] = set()
+def _fixpoint(body, tainted: set[str]) -> None:
+    for _ in range(10):
+        if not _propagate(body, tainted):
+            break
+
+
+def _analyze_function(func_node, lines: list[str], file_path: str, findings: list[Finding],
+                      strong_seed: "set[str] | None" = None,
+                      weak_seed: "set[str] | None" = None) -> None:
+    tainted: set[str] = set(strong_seed or ())
     _seed_function_params(func_node, tainted)
 
     body = func_node.child_by_field_name("body")
     if body is None:
         return
 
-    for _ in range(10):
-        if not _propagate(body, tainted):
-            break
+    _fixpoint(body, tainted)
 
     local: list[Finding] = []
     _detect_sinks(body, tainted, lines, file_path, local)
     _detect_sql_strings(body, tainted, lines, file_path, local)
     findings.extend(local)
+
+    # Parameter-source tier: String/&str/Path parameters of pub fns (and of helpers they
+    # pass them to) are treated as tainted at lower severity/confidence.
+    if weak_seed:
+        wt = set(tainted) | weak_seed
+        _fixpoint(body, wt)
+        wlocal: list[Finding] = []
+        _detect_sinks(body, wt, lines, file_path, wlocal, weak=True)
+        _detect_sql_strings(body, wt, lines, file_path, wlocal)
+        known = {(f.line_number, f.rule_id) for f in local}
+        fname_node = func_node.child_by_field_name("name")
+        fn_label = _txt(fname_node) if fname_node is not None else "?"
+        for f in wlocal:
+            if (f.line_number, f.rule_id) in known:
+                continue
+            f.severity = Severity.MEDIUM
+            f.confidence = 0.5
+            f.taint_source = "parameter source"
+            f.description = (_PARAM_SOURCE_TAG + f.description +
+                             f" (unvalidated parameter of `{fn_label}`)")
+            findings.append(f)
 
 
 def _is_test_attr(attr_node) -> bool:
@@ -749,11 +876,88 @@ def _analyze_content(content: str, file_path: str) -> list[Finding]:
     lines = content.splitlines()
     findings: list[Finding] = []
 
-    for node in _walk(tree.root_node):
-        if node.type == "function_item" and not _in_test_code(node):
-            _analyze_function(node, lines, file_path, findings)
+    funcs = [n for n in _walk(tree.root_node)
+             if n.type == "function_item" and not _in_test_code(n)]
+    weak = _weak_seeds(funcs)
+    for node in funcs:
+        _analyze_function(node, lines, file_path, findings,
+                          weak_seed=weak.get(node.id))
 
     return findings
+
+
+def _call_target_name(call) -> str:
+    """Name of the function a call_expression invokes, for same-file helpers only:
+    `helper(x)`, `self.helper(x)`, `Self::helper(x)`; other receivers are not resolved."""
+    fn = call.child_by_field_name("function")
+    if fn is None:
+        return ""
+    if fn.type == "identifier":
+        return _txt(fn)
+    if fn.type == "field_expression":
+        val = fn.child_by_field_name("value")
+        if val is not None and _txt(val) == "self":
+            return _txt(fn.child_by_field_name("field"))
+    if fn.type == "scoped_identifier" and _txt(fn).startswith("Self::"):
+        return _txt(fn).split("::")[-1]
+    return ""
+
+
+def _weak_seeds(funcs: list) -> dict:
+    """node.id -> parameter names tainted at the parameter-source tier.
+
+    Roots: String/&str/Path parameters of `pub fn` that show no validation. A root passing
+    such a value to a same-file helper seeds the helper's matching parameter, so the finding
+    lands at the sink inside the helper."""
+    seeds: dict = {}
+    by_name: dict[str, list] = {}
+    for f in funcs:
+        nm = f.child_by_field_name("name")
+        if nm is not None:
+            by_name.setdefault(_txt(nm), []).append(f)
+    guarded: dict = {}
+
+    def is_guarded(f) -> bool:
+        if f.id not in guarded:
+            guarded[f.id] = _GUARD_RE.search(_txt(f)) is not None
+        return guarded[f.id]
+
+    work = []
+    for f in funcs:
+        if _is_pub(f) and not is_guarded(f):
+            names = {n for _, n in _stringy_params(f, roots=True)}
+            if names:
+                seeds[f.id] = names
+                work.append(f)
+    steps = 0
+    while work and steps < 200:
+        steps += 1
+        f = work.pop()
+        body = f.child_by_field_name("body")
+        if body is None:
+            continue
+        t = set(seeds.get(f.id, ()))
+        _fixpoint(body, t)
+        for call in _walk(body):
+            if call.type != "call_expression":
+                continue
+            targets = by_name.get(_call_target_name(call), [])
+            if len(targets) != 1 or targets[0].id == f.id or is_guarded(targets[0]):
+                continue
+            callee = targets[0]
+            cargs = _call_args(call)
+            if len(cargs) != _fn_arity(callee):
+                continue
+            grew = False
+            for idx, pname in _stringy_params(callee):
+                if idx < len(cargs) and _is_tainted(cargs[idx], t):
+                    cur = seeds.setdefault(callee.id, set())
+                    if pname not in cur:
+                        cur.add(pname)
+                        grew = True
+            if grew:
+                work.append(callee)
+    return seeds
 
 
 # ── Analyzer class ────────────────────────────────────────────────────────────
