@@ -1,9 +1,7 @@
-"""Known limit: JS keeps one taint map per file, keyed by variable name.
+"""Scoped taint: taint in one function must not reach a same-named literal in another function.
 
-`cmd` tainted in method `a` makes `cmd = 'ls'` in method `b` look tainted too (PHP had the same
-bug until `_build_taint_scoped`).  Each case is a strict xfail: the day a language gets scoped
-taint maps, its test starts passing and strict mode forces the marker to be removed.
-Ruby and Go (scoped taint maps), Java (per-method effective taint) and Rust are scoped and run as plain tests.
+`cmd` tainted in function `a` must not make `cmd = 'ls'` in function `b` look tainted.
+Every language here keeps taint per function scope; the tests are plain (no xfail).
 """
 import pytest
 
@@ -45,13 +43,7 @@ def _flags_second_function(lang):
     return any(f.line_number == line for f in cls().analyze(path, src))
 
 
-@pytest.mark.parametrize("lang", ["js"])
-@pytest.mark.xfail(strict=True, reason="taint map is per file, keyed by variable name")
-def test_taint_in_one_function_does_not_reach_a_literal_in_another(lang):
-    assert not _flags_second_function(lang)
-
-
-@pytest.mark.parametrize("lang", ["ruby", "go", "java", "rust"])
+@pytest.mark.parametrize("lang", ["ruby", "go", "js", "java", "rust"])
 def test_scoped_languages_keep_taint_inside_one_function(lang):
     assert not _flags_second_function(lang)
 
