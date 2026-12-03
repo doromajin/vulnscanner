@@ -36,6 +36,7 @@ method-level scoring (finding inside `bad()` = TP, inside `good()` = FP).
 - Last recorded 2026-10-29: TP=4646, FP=20, FN=304, TN=3310, Precision 0.996, Recall 0.939, F1 0.966
 - Re-measured 2026-12-03 with the in-repo `score_juliet.py`: CWE23 TP=556 FP=0 FN=104 TN=444 and CWE80 TP=990 FP=0 FN=0 TN=666, both identical to the record above. CWE89 (scanned as s01..s04 separately, 4 workers each, results merged): TP=3100 FP=20 FN=200 TN=2200, identical to the record. Run CWE89 per subdirectory: one scan of the whole directory (32 MiB of Java) needs about 1.8 GB per worker and exhausted a 15.5 GB machine; split into s01..s04 the per-worker peak stayed at 350-535 MB and the four scans took 221+183+284+197 s (about 15 min in total).
 - The 20 remaining FPs are all `Environment_*_31/_42` variants (`System.getenv` is deliberately not a taint source).
+- After narrowing `readLine`/`getString` to receivers of known provenance (2026-12-03, see below), CWE89 is TP=3000 FP=30 FN=300 TN=2190 (s02: 800 to 700 TP, 8 to 18 FP; s01, s03, s04 unchanged). CWE23/CWE80 were not re-run for this change.
 - Scan one CWE directory at a time (CWE89 takes ~17-20 min, CWE23/80 ~9 min):
   `python -m vulnscanner.cli scan <juliet>/Java/src/testcases/<CWE dir> -o out.json`
 - Scoring: `python score_juliet.py <results.json>` (scores one CWE per result file; sum the counts to combine). Set `JULIET_JAVA_TESTCASES` to the `Java/src/testcases` directory of your Juliet copy.
@@ -67,24 +68,35 @@ and C/C++ rules. Treat benchmark numbers above as an upper bound on real-world q
 ## Benchmark dependence of any-qualifier taint sources
 
 `readLine` and `getString` are registered in `custom_taint_sources.json`
-(`any_qualifier_taint_methods`), so they are taint sources on any receiver. A/B on
-2026-12-03 (same code, only those two entries removed, Juliet CWE89 subdirectory s01,
-4 workers):
+(`any_qualifier_taint_methods`). A/B on 2026-12-03 (same code, only those two entries
+removed, Juliet CWE89 subdirectory s01, 4 workers):
 
 | Variant | TP | FP |
 |---|---|---|
-| registered (current) | 860 | 2 |
+| registered on any receiver | 860 | 2 |
 | removed | 560 | 48 |
 
 On 7 real or intentionally vulnerable Java repositories the two entries changed one
-finding (a MEDIUM log-injection line in java-sec-code). So the Juliet recall depends
-on them (socket `readLine`, JDBC `getString`), while the real-world effect is unmeasured:
-no JDBC-heavy real application was available locally. The risk is false positives from
-`readLine` on files/config and `getString` on constants. Narrowing them to receivers
-known to be sockets/stdin/`ResultSet` is listed below.
+finding (a MEDIUM log-injection line in java-sec-code), so Juliet recall depended on
+them while the real-world effect was unmeasured (no JDBC-heavy real application was
+available locally).
+
+They are now tainted only when the receiver is traced to external input
+(`"receiver"` key in the JSON; `_mark_receiver_sources` in `ast_java.py`): a reader built
+from `Socket`/`URLConnection.getInputStream()` or `System.in`, and a `ResultSet`
+(declared as one, or from `executeQuery()`/`getResultSet()`). File readers, resource
+bundles and JSON objects are no longer sources. Effect: Juliet CWE89 TP 3100 to 3000
+(all of the loss is the `File_*` variants, which read the tainted value from a file) and FP
+20 to 30; 7 real Java repositories unchanged; `recall_check.py` 81/81.
+
+The 10 new FPs are `File_*_31/_42`, the same weakness as the existing `Environment_*_31/_42`
+FPs: the value is copied through a local (`dataCopy`) and the AST analyzer cannot decide
+the good-flow line is clean, so the regex rule SQL-001 reports it. Previously the file value
+was tainted and the AST verdict hid that regex finding; with the file source dropped, the
+regex fallback shows through.
 
 ## Known open items
 
 1. Investigate the OWASP Java 100% result for benchmark-specific rules (see the overfitting checks in CLAUDE.md), and re-run `recall_check.py` and a real-OSS rescan alongside it.
-2. Narrow `readLine` / `getString` to receivers of known provenance (see above).
+2. Make the `_31/_42` (copy-through-local) good flows decide CLEAN in the AST analyzer, which would remove the 30 remaining Juliet FPs.
 3. Add a one-command runner that regenerates this table.

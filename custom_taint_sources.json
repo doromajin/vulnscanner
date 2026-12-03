@@ -7,11 +7,13 @@
     },
     {
       "method": "readLine",
-      "description": "BufferedReader.readLine() reads one line from the underlying stream. When wrapping a network socket (Socket.getInputStream / ServerSocket.accept) or console (System.in), the data is user-controlled. Also covers reading from URLConnection and file-based streams that carry external input. Widely treated as a taint source by SAST tools (Checkmarx, SpotBugs, etc.)."
+      "receiver": "stream",
+      "description": "BufferedReader.readLine() reads one line from the underlying stream. When wrapping a network socket (Socket.getInputStream / ServerSocket.accept) or console (System.in), the data is user-controlled. Only receivers traced to Socket/URLConnection getInputStream() or System.in are tainted (\"receiver\": \"stream\"); file readers are not. Widely treated as a taint source by SAST tools (Checkmarx, SpotBugs, etc.)."
     },
     {
       "method": "getString",
-      "description": "ResultSet.getString(col) exposes database-stored values that may originate from prior user input (second-order/stored injection). Also covers JSONObject.getString() from HTTP response bodies and Android cursor/intent results. Recognized as a taint source for second-order injection by Checkmarx and FindBugs/SpotBugs."
+      "receiver": "resultset",
+      "description": "ResultSet.getString(col) exposes database-stored values that may originate from prior user input (second-order/stored injection). Only receivers traced to a ResultSet/CallableStatement/RowSet are tainted (\"receiver\": \"resultset\"). Recognized as a taint source for second-order injection by Checkmarx and FindBugs/SpotBugs."
     }
   ],
   "python_any_qualifier_taint_methods": [

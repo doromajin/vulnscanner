@@ -60,6 +60,25 @@ _REQUEST_OBJECTS = frozenset({
 # Populated from custom_taint_sources.json — no hardcoded values here.
 _ANY_QUALIFIER_TAINT_METHODS = _load_custom_taint_sources()
 
+
+def _load_receiver_kinds() -> dict:
+    """{method: receiver kind} for any-qualifier entries that name a "receiver" provenance."""
+    config_path = Path(__file__).parent.parent.parent / "custom_taint_sources.json"
+    try:
+        data = json.loads(config_path.read_text(encoding="utf-8"))
+        return {e["method"]: e["receiver"] for e in data.get("any_qualifier_taint_methods", [])
+                if isinstance(e, dict) and "method" in e and e.get("receiver") in ("stream", "resultset")}
+    except (FileNotFoundError, json.JSONDecodeError, TypeError, KeyError):
+        return {}
+
+
+# Methods in _ANY_QUALIFIER_TAINT_METHODS that are tainted only when the receiver's provenance
+# is known (see _mark_receiver_sources); the rest are tainted on any receiver.
+_RECEIVER_KIND_METHODS = _load_receiver_kinds()
+_RESULTSET_TYPES = frozenset({"ResultSet", "CachedRowSet", "RowSet", "JdbcRowSet", "WebRowSet",
+                              "CallableStatement"})
+_RESULT_PRODUCERS = frozenset({"executeQuery", "getResultSet"})
+
 # ── cross-file taint context (thread-local) ────────────────────────────────────
 
 @dataclass
@@ -121,6 +140,7 @@ def build_java_cross_file_context(all_contents: dict[str, str]) -> JavaCrossFile
             continue
         try:
             tree = javalang.parse.parse(content)
+            _mark_receiver_sources(tree)
             for _, method in tree.filter(jt.MethodDeclaration):
                 name = method.name
                 if name not in remote_methods:
@@ -245,7 +265,7 @@ def build_java_cross_file_context(all_contents: dict[str, str]) -> JavaCrossFile
                             if init and _is_request_source(init):
                                 _tv.add(decl.name)
                             elif (init and isinstance(init, jt.MethodInvocation)
-                                  and init.member in _ANY_QUALIFIER_TAINT_METHODS):
+                                  and _is_any_qualifier_taint(init)):
                                 _tv.add(decl.name)
                 except Exception:
                     pass
@@ -1857,12 +1877,89 @@ def _is_android_source(node) -> bool:
     return False
 
 
+def _expr_provenance(expr) -> "tuple[set[str], set[str]]":
+    """(kinds the expression itself produces, bare variable names it reads)."""
+    kinds: set[str] = set()
+    names: set[str] = set()
+    for _, n in expr.filter(javalang.ast.Node):
+        if isinstance(n, jt.MethodInvocation):
+            if n.member == "getInputStream":
+                kinds.add("stream")
+            elif n.member in _RESULT_PRODUCERS:
+                kinds.add("resultset")
+        elif isinstance(n, jt.MemberReference):
+            if n.qualifier == "System" and n.member == "in":
+                kinds.add("stream")
+            elif not n.qualifier:
+                names.add(n.member)
+    return kinds, names
+
+
+def _mark_receiver_sources_unchecked(tree) -> None:
+    """Tag readLine()/getString()-style calls whose receiver is traced to external input.
+
+    A reader counts when it is built (transitively) from Socket/URLConnection.getInputStream()
+    or System.in; a result set when it is declared as one or comes from executeQuery().
+    Calls on other receivers (file readers, JSON objects, resource bundles) stay untainted.
+    """
+    if not _RECEIVER_KIND_METHODS:
+        return
+    assigned: dict[str, list] = {}
+    for _, d in tree.filter(jt.VariableDeclarator):
+        if d.initializer is not None:
+            assigned.setdefault(d.name, []).append(d.initializer)
+    for _, a in tree.filter(jt.Assignment):
+        lhs = a.expressionl
+        if isinstance(lhs, jt.This) and lhs.selectors and isinstance(lhs.selectors[0], jt.MemberReference):
+            lhs = lhs.selectors[0]
+        if isinstance(lhs, jt.MemberReference):
+            assigned.setdefault(lhs.member, []).append(a.value)
+    kinds: dict[str, set[str]] = {}
+    for name, types in _declared_types(tree).items():
+        if types & _RESULTSET_TYPES:
+            kinds.setdefault(name, set()).add("resultset")
+    prov = {name: [_expr_provenance(e) for e in exprs] for name, exprs in assigned.items()}
+    for _ in range(4):
+        changed = False
+        for name, items in prov.items():
+            have = kinds.setdefault(name, set())
+            before = len(have)
+            for own, refs in items:
+                have |= own
+                for r in refs:
+                    have |= kinds.get(r, set())
+            changed = changed or len(have) != before
+        if not changed:
+            break
+    for _, node in tree.filter(jt.MethodInvocation):
+        want = _RECEIVER_KIND_METHODS.get(node.member)
+        if want and node.qualifier and want in kinds.get(str(node.qualifier).split(".")[-1], ()):
+            node._recv_ok = True
+
+
+def _mark_receiver_sources(tree) -> None:
+    """Never let provenance tagging abort a file's analysis."""
+    try:
+        _mark_receiver_sources_unchecked(tree)
+    except Exception:
+        pass
+
+
+def _is_any_qualifier_taint(node) -> bool:
+    """True for a custom_taint_sources.json any-qualifier method, honouring its receiver kind."""
+    if node.member not in _ANY_QUALIFIER_TAINT_METHODS:
+        return False
+    if node.member in _RECEIVER_KIND_METHODS:
+        return getattr(node, "_recv_ok", False)
+    return True
+
+
 def _is_request_source(node) -> bool:
     """True if node is a direct call to a servlet/framework request getter or AOSP source."""
     if not isinstance(node, jt.MethodInvocation):
         return False
-    if node.member in _ANY_QUALIFIER_TAINT_METHODS:
-        return True  # tainted regardless of what object it is called on
+    if _is_any_qualifier_taint(node):
+        return True
     if _is_android_source(node):
         return True
     # Properties.getProperty() reads from external files (potentially user-controlled).
@@ -4446,6 +4543,7 @@ class JavaASTAnalyzer(BaseAnalyzer):
             return []
         try:
             tree = javalang.parse.parse(content)
+            _mark_receiver_sources(tree)
         except Exception:
             return []
 
