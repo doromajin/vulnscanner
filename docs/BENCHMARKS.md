@@ -64,7 +64,27 @@ real OSS repositories (2026-11-17) gave a strict precision of about 27.7% (18-37
 CI), with an upper bound near 55%. The main FP sources are dynamic import/exec patterns
 and C/C++ rules. Treat benchmark numbers above as an upper bound on real-world quality.
 
+## Benchmark dependence of any-qualifier taint sources
+
+`readLine` and `getString` are registered in `custom_taint_sources.json`
+(`any_qualifier_taint_methods`), so they are taint sources on any receiver. A/B on
+2026-12-03 (same code, only those two entries removed, Juliet CWE89 subdirectory s01,
+4 workers):
+
+| Variant | TP | FP |
+|---|---|---|
+| registered (current) | 860 | 2 |
+| removed | 560 | 48 |
+
+On 7 real or intentionally vulnerable Java repositories the two entries changed one
+finding (a MEDIUM log-injection line in java-sec-code). So the Juliet recall depends
+on them (socket `readLine`, JDBC `getString`), while the real-world effect is unmeasured:
+no JDBC-heavy real application was available locally. The risk is false positives from
+`readLine` on files/config and `getString` on constants. Narrowing them to receivers
+known to be sockets/stdin/`ResultSet` is listed below.
+
 ## Known open items
 
 1. Investigate the OWASP Java 100% result for benchmark-specific rules (see the overfitting checks in CLAUDE.md), and re-run `recall_check.py` and a real-OSS rescan alongside it.
-2. Add a one-command runner that regenerates this table.
+2. Narrow `readLine` / `getString` to receivers of known provenance (see above).
+3. Add a one-command runner that regenerates this table.
