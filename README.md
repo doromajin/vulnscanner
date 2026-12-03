@@ -168,10 +168,14 @@ All 18 recall + precision checks passed.
 
 ```
 $ vulnscan scan .
-No vulnerabilities found.
-Scanned 31 files / 4,537 lines in 0.2s
-2 finding(s) suppressed (inline comment: 2)
+Summary  CRITICAL: 0  HIGH: 4  MEDIUM: 4  LOW: 99  INFO: 0
+         Scanned 240 files / 74,727 lines in 10.5s
+         213 finding(s) suppressed (clean taint source: 8, fixture path: 70, inline comment: 18, test path: 117)
 ```
+
+Measured 2026-12-03. The remaining findings are mostly LOW-confidence reports on the scanner's own
+file handling (dynamic `open()` paths and similar); none are CRITICAL. The scanner is run on itself in
+CI with `--fail-on CRITICAL`.
 
 ---
 
