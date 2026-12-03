@@ -28,6 +28,7 @@ method-level scoring (finding inside `bad()` = TP, inside `good()` = FP).
 - Run: `python benchmark_python_score.py [--verbose]`
 - History: +0.992 on 2026-07-16 (commit ec2883e); regressed to +0.873 by af56ab1 (2026-07-22), whose "clean receiver stays clean" rule ignored tainted arguments (TP 379, FN 55).
 - Fixed 2026-12-03 (1230 cases, `trustbound` excluded): TP=434, FP=0, TN=759, FN=0 -> **+1.000**. The fix is general: a clean receiver stays clean only when every argument is clean, ConfigParser keys written with `set()` are resolved, and `StringIO.write()` taint survives `getvalue()`. Tests cover TP and FP cases. Real-OSS rescan of 3 Python repositories (219 findings) was identical before and after.
+- CI regression gate: `.github/workflows/ci.yml` clones BenchmarkPython at a pinned commit and runs `python benchmark_python_score.py --min-score 0.95` (Python 3.12 job), so a drop like the 07-22 one fails the build.
 - The same caution as the Java score applies: a perfect score on a benchmark the rules were developed against is not evidence of real-world accuracy.
 
 ## Juliet Test Suite, Java (CWE23 / CWE80 / CWE89)

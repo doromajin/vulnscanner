@@ -32,6 +32,15 @@ jobs:
       - name: Run tests
         run: pytest tests/ -q --tb=short
 
+      - name: OWASP Benchmark for Python regression gate
+        # Catches recall regressions that unit tests miss (af56ab1 dropped the score from +0.992
+        # to +0.873 and went unnoticed for months). The corpus is cloned at a pinned commit.
+        if: matrix.python-version == '3.12'
+        run: |
+          git clone --quiet https://github.com/OWASP-Benchmark/BenchmarkPython.git benchmark_python
+          git -C benchmark_python checkout --quiet f1291485808b66e20ddb6b01b10dc71b3df8c8ba
+          python benchmark_python_score.py --min-score 0.95
+
       - name: Self-scan (dogfooding)
         run: |
           python -m vulnscanner.cli scan . \

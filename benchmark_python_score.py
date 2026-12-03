@@ -171,6 +171,9 @@ class Counter:
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--verbose", "-v", action="store_true")
+    parser.add_argument("--min-score", type=float, default=None,
+                        help="exit with status 1 when the Benchmark Score is below this value "
+                             "(regression gate for CI)")
     args = parser.parse_args()
 
     expected = load_expected(EXPECTED)
@@ -235,6 +238,15 @@ def main() -> None:
             print(f"  ... and {len(fn_details) - 30} more")
 
     print(f"\nNot covered (excluded): {', '.join(sorted(NOT_COVERED))}")
+
+    if args.min_score is not None:
+        if overall.tp + overall.fn == 0:
+            print("FAIL: no benchmark cases were scored", file=sys.stderr)
+            sys.exit(1)
+        if c.score < args.min_score:
+            print(f"FAIL: score {c.score:+.3f} is below the minimum {args.min_score:+.3f}", file=sys.stderr)
+            sys.exit(1)
+        print(f"PASS: score {c.score:+.3f} >= {args.min_score:+.3f}")
 
 
 if __name__ == "__main__":

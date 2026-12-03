@@ -62,7 +62,7 @@ th{color:var(--fg2);font-weight:600}
 </div>
 
 <h2 style="font-size:18px;margin:28px 0 4px">転機と開発ペース</h2>
-<p class="lede" style="margin-bottom:10px">番号は累積コミット数のグラフ上の印と対応します。ペースは、その日の前後 14 日間のコミット数の比較です。</p>
+<p class="lede" style="margin-bottom:10px">番号は累積コミット数のグラフ上の印と対応します。表の数値はすべてコミット数（件）で、ファイル数や行数ではありません。その日の前 14 日間と後 14 日間を比べています。</p>
 <div class="tw"><table id="ms"></table></div>
 
 <p class="note"><b>読み方の注意。</b>精度の初期値はコミットメッセージに残っていたものです（OWASP Java 0.587、0.859、OWASP Python 0.508）。OWASP Java 0.587 と Juliet Java 0.595 は「作業前」の値で正確な日付がないため、作業開始の前日に置いています。異なる範囲の測定（7/15 の「11 カテゴリ全体 +0.905」など）は混ぜると誤解を招くので、載せていません。8 月中旬〜10 月下旬はほぼコミットがなく、横ばいに見えます。精度は同じベンチマークで開発してきた値なので、実世界の精度とは別物です。実 OSS で手動ラベルした適合率は 11/17 時点で厳密 27.7% でした。OWASP Java が 1.000 になった件は、コード上の過学習チェックでは問題が見つかっていません（実 OSS での FP 確認は 3 本のみ）。OWASP Python は 7/22 の変更で 0.873 に落ち、12/3 に原因を特定して修正しました。この日は Java の deserialization の重大度判定も修正しています。</p>
@@ -84,7 +84,7 @@ const DAILY=[["2026-06-17",2],["2026-06-24",10],["2026-06-26",6],["2026-06-27",6
 const MS=[["2026-06-26","ファイル解析の並列化"],["2026-07-08","Python AST の精度改善と夜間改善ループの整備"],["2026-07-15","手続き間（interprocedural）taint 解析"],["2026-07-18","クロスファイル taint 解析"],["2026-07-20","JS・Go・Ruby の AST 解析を追加"],["2026-07-31","C・C#・Rust を追加（AST 10 本）、Juliet C/C++ へ"],["2026-10-22","約 2 か月半の停止後に再開（ファザー・Ruby/PHP クロスファイル）"],["2026-11-26","再現率キャンペーン（1 日 45 コミット）"]];
 const cnt=(a,b)=>DAILY.filter(r=>r[0]>=a&&r[0]<b).reduce((s,r)=>s+r[1],0);
 const addd=(s,n)=>new Date(Date.parse(s)+n*864e5).toISOString().slice(0,10);
-document.getElementById("ms").innerHTML="<tr><th>#</th><th>日付</th><th>出来事</th><th>前 14 日</th><th>後 14 日</th></tr>"+MS.map((m,i)=>{const b=cnt(addd(m[0],-14),m[0]),a=cnt(m[0],addd(m[0],14));return `<tr><td>${i+1}</td><td>${m[0]}</td><td style="text-align:left">${m[1]}</td><td>${b}</td><td><b>${a}</b></td></tr>`}).join("");
+document.getElementById("ms").innerHTML="<tr><th>#</th><th>日付</th><th>出来事</th><th>前 14 日のコミット数</th><th>後 14 日のコミット数</th></tr>"+MS.map((m,i)=>{const b=cnt(addd(m[0],-14),m[0]),a=cnt(m[0],addd(m[0],14));return `<tr><td>${i+1}</td><td>${m[0]}</td><td style="text-align:left">${m[1]}</td><td>${b}</td><td><b>${a}</b></td></tr>`}).join("");
 const fmt=n=>n.toLocaleString("en-US");
 function months(){const o=[];for(let m=5;m<=11;m++){const d=new Date(Date.UTC(2026,m,1));o.push([ (d-T0)/864e5, (m+1)+"月" ]);}return o.filter(x=>x[0]>=0&&x[0]<=SPAN);}
 function chart(id,series,opt){
