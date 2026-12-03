@@ -18,13 +18,15 @@ method-level scoring (finding inside `bad()` = TP, inside `good()` = FP).
 
 - Corpus: OWASP Benchmark v1.2, placed at `owasp_benchmark/` (expects `expectedresults-1.2.csv`)
 - Run: `python owasp_score.py`
-- Last recorded: **+0.943** (TPR 94.3%, FPR 0%), 2026-07-09. Stale: needs re-measurement.
+- Re-measured 2026-12-03 (929 s, 2740 cases, `trustbound` excluded): TP=1332, FP=0, TN=1282, FN=0 -> **+1.000** (TPR 100%, FPR 0%). Earlier record: +0.943 (2026-07-09).
+- **Caution:** a perfect score on a synthetic benchmark that the rules were developed against is not evidence of real-world accuracy, and it may indicate overfitting to the benchmark's structure. See "Real-OSS precision" below, and do not quote this number without that context.
 
 ## OWASP Benchmark for Python
 
 - Corpus: placed at `benchmark_python/` (expects `expectedresults-0.1.csv`)
 - Run: `python benchmark_python_score.py [--verbose]`
-- Last recorded value: not documented with a date in this repo. Re-measure before quoting any number.
+- Re-measured 2026-12-03 (49 s, 1230 cases, `trustbound` excluded): TP=379, FP=0, TN=759, FN=55 -> **+0.873** (TPR 87.3%, FPR 0%).
+- Weakest categories: xpathi +0.608, xxe +0.625, codeinj +0.700, pathtraver +0.754.
 
 ## Juliet Test Suite, Java (CWE23 / CWE80 / CWE89)
 
@@ -59,6 +61,6 @@ and C/C++ rules. Treat benchmark numbers above as an upper bound on real-world q
 
 ## Known open items
 
-1. Re-measure OWASP Java and Python, and record dated results.
+1. Investigate the OWASP Java 100% result for benchmark-specific rules (see the overfitting checks in CLAUDE.md), and re-run `recall_check.py` and a real-OSS rescan alongside it.
 2. Move the Juliet and SecuriBench scoring scripts into the repository.
 3. Add a one-command runner that regenerates this table.
