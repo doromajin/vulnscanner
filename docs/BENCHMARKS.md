@@ -60,10 +60,35 @@ method-level scoring (finding inside `bad()` = TP, inside `good()` = FP).
 
 ## Real-OSS precision
 
-Benchmarks do not predict real-world false-positive rates. A manual-label measurement on
-real OSS repositories (2026-11-17) gave a strict precision of about 27.7% (18-37% across
-CI), with an upper bound near 55%. The main FP sources are dynamic import/exec patterns
-and C/C++ rules. Treat benchmark numbers above as an upper bound on real-world quality.
+Benchmarks do not predict real-world false-positive rates. The only committed ground truth
+is `recall/real_world/oss_labels.json`: every non-INFO finding on four OSS repositories at
+pinned commits (bludit, Lychee, kimai, healthchecks), each with a verdict. One script,
+`python recall/real_world/precision.py`, computes precision from it; quote numbers from
+there and nowhere else.
+
+Definition: precision = TP / (TP + FP + HARDENING), with DEP_ADVISORY (a different kind of
+finding) and UNTRIAGED (not yet looked at) left out of the denominator. Labelled
+2026-12-03, all 80 findings triaged:
+
+| Repo | TP | FP | HARDENING | DEP_ADVISORY |
+|---|---|---|---|---|
+| bludit | 5 | 3 | 2 | 0 |
+| Lychee | 0 | 1 | 1 | 1 |
+| kimai | 0 | 2 | 12 | 1 |
+| healthchecks | 0 | 44 | 8 | 0 |
+| total | 5 | 50 | 23 | 2 |
+
+Precision is 5/78 = 6.4% (95% Wilson CI 2.8-14.1%); the looser TP/(TP+FP) is 5/55 = 9.1%.
+Most findings are CSRF-exempt endpoints that use API keys or signed links, `assert` used
+for typing, and SHA-1 used as a lookup key. Four repositories and five TPs is a small
+sample; read the interval, not the point value.
+
+The earlier figure of "about 27.7% strict, upper bound near 55%" (a manual-label run on
+2026-11-17) cannot be reproduced from the committed labels: its raw data was never
+committed and its denominator was not defined. It is withdrawn. The same five TPs give
+anywhere from 6% to 56% depending on the denominator, which is why the definition is now
+fixed in one script. The 35 other repositories listed in `docs/repos_manifest.md` have
+no per-finding labels, so they say nothing about precision.
 
 ## Benchmark dependence of any-qualifier taint sources
 

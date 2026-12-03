@@ -1,6 +1,6 @@
 {
   "_comment": "Ground truth for check_real_world.py: every non-INFO finding on a pinned OSS commit with a verdict. TP = real weakness; FP = not a problem; HARDENING = low risk by design; DEP_ADVISORY = known-vulnerable dependency, reachability not assessed; UNTRIAGED = not looked at yet (never treat as TP or FP). A finding without a label fails the check until it is triaged.",
-  "labelled_on": "2026-11-05",
+  "labelled_on": "2026-12-03",
   "repos": {
     "bludit": {
       "url": "https://github.com/bludit/bludit",
@@ -38,13 +38,15 @@
           "rule": "PHAST-LOG-001",
           "file": "bl-kernel/helpers/log.class.php",
           "content": "error_log($type.' ['.BLUDIT_VERSION.'] ['.$_SERVER['REQUEST_URI'].'] '.$text, $messageType);",
-          "verdict": "UNTRIAGED"
+          "verdict": "HARDENING",
+          "note": "Logs REQUEST_URI verbatim; the web server percent-encodes control characters, so line injection is not reachable in the default setup. (triaged 2026-12-03)"
         },
         {
           "rule": "REDIR-002",
           "file": "bl-kernel/helpers/redirect.class.php",
           "content": "header(\"Location: \".$url, TRUE, $httpCode);",
-          "verdict": "UNTRIAGED"
+          "verdict": "FP",
+          "note": "Redirect::url() is only called through page()/home()/admin() with fixed admin paths; no request value reaches the Location header. (triaged 2026-12-03)"
         },
         {
           "rule": "WCRYPTO-004",
@@ -64,7 +66,8 @@
           "rule": "REDIR-002",
           "file": "index.php",
           "content": "header('Location:'.$base.'/install.php');",
-          "verdict": "UNTRIAGED"
+          "verdict": "FP",
+          "note": "Location is built from dirname(SCRIPT_NAME), the script's own path, not from a request parameter. (triaged 2026-12-03)"
         },
         {
           "rule": "REDIR-002",
@@ -221,223 +224,260 @@
           "rule": "AST-SSRF-002",
           "file": "docker/fetchstatus.py",
           "content": "with urlopen(Request(url, headers=headers)) as response:",
-          "verdict": "UNTRIAGED"
+          "verdict": "FP",
+          "note": "Docker HEALTHCHECK probe; the URL comes from SITE_ROOT (environment / local_settings), not from a request. (triaged 2026-12-03)"
         },
         {
           "rule": "PY-ASSERT-001",
           "file": "hc/accounts/backends.py",
           "content": "assert remote_user_email",
-          "verdict": "UNTRIAGED"
+          "verdict": "FP",
+          "note": "assert used for type narrowing after the login check; not a security control. (triaged 2026-12-03)"
         },
         {
           "rule": "PY-ASSERT-001",
           "file": "hc/accounts/decorators.py",
           "content": "assert request.user.is_authenticated",
-          "verdict": "UNTRIAGED"
+          "verdict": "FP",
+          "note": "assert used for type narrowing after the login check; not a security control. (triaged 2026-12-03)"
         },
         {
           "rule": "AST-CRYPTO-003",
           "file": "hc/accounts/models.py",
           "content": "dt = dt.replace(hour=9, minute=0) + td(minutes=random.randrange(0, 120))",
-          "verdict": "UNTRIAGED"
+          "verdict": "FP",
+          "note": "random.randrange only jitters the report send time; not security-sensitive. (triaged 2026-12-03)"
         },
         {
           "rule": "PY-ASSERT-001",
           "file": "hc/accounts/views.py",
           "content": "assert isinstance(request.user, User)",
-          "verdict": "UNTRIAGED"
+          "verdict": "FP",
+          "note": "assert used for type narrowing after the login check; not a security control. (triaged 2026-12-03)"
         },
         {
           "rule": "PY-ASSERT-001",
           "file": "hc/accounts/views.py",
           "content": "assert isinstance(form.user, User)",
-          "verdict": "UNTRIAGED"
+          "verdict": "FP",
+          "note": "assert used for type narrowing after the login check; not a security control. (triaged 2026-12-03)"
         },
         {
           "rule": "CSRF-001",
           "file": "hc/accounts/views.py",
           "content": "@csrf_exempt",
-          "verdict": "UNTRIAGED"
+          "verdict": "FP",
+          "note": "csrf_exempt on unsubscribe_reports: the link is signed with a timestamped signer and GET only shows a confirmation form. (triaged 2026-12-03)"
         },
         {
           "rule": "AST-CRYPTO-001",
           "file": "hc/api/models.py",
           "content": "return hashlib.sha1(code_half.encode()).hexdigest()",
-          "verdict": "UNTRIAGED"
+          "verdict": "FP",
+          "note": "sha1 of a public check-code fragment used as an opaque lookup key; not a secret or password hash. (triaged 2026-12-03)"
         },
         {
           "rule": "AST-CRYPTO-001",
           "file": "hc/api/models.py",
           "content": "hashed = hashlib.sha1(salted_encoded).hexdigest()",
-          "verdict": "UNTRIAGED"
+          "verdict": "FP",
+          "note": "sha1 builds a rate-limit bucket key (salted with SECRET_KEY); not password or signature hashing. (triaged 2026-12-03)"
         },
         {
           "rule": "AST-CRYPTO-001",
           "file": "hc/api/models.py",
           "content": "hashed = hashlib.sha1(salted_encoded).hexdigest()",
-          "verdict": "UNTRIAGED"
+          "verdict": "FP",
+          "note": "sha1 builds a rate-limit bucket key (salted with SECRET_KEY); not password or signature hashing. (triaged 2026-12-03)"
         },
         {
           "rule": "AST-CRYPTO-001",
           "file": "hc/api/models.py",
           "content": "hashed = hashlib.sha1(salted_encoded).hexdigest()",
-          "verdict": "UNTRIAGED"
+          "verdict": "FP",
+          "note": "sha1 builds a rate-limit bucket key (salted with SECRET_KEY); not password or signature hashing. (triaged 2026-12-03)"
         },
         {
           "rule": "AST-CRYPTO-001",
           "file": "hc/api/models.py",
           "content": "hashed = hashlib.sha1(salted_encoded).hexdigest()",
-          "verdict": "UNTRIAGED"
+          "verdict": "FP",
+          "note": "sha1 builds a rate-limit bucket key (salted with SECRET_KEY); not password or signature hashing. (triaged 2026-12-03)"
         },
         {
           "rule": "AST-CRYPTO-001",
           "file": "hc/api/models.py",
           "content": "hashed = hashlib.sha1(salted_encoded).hexdigest()",
-          "verdict": "UNTRIAGED"
+          "verdict": "FP",
+          "note": "sha1 builds a rate-limit bucket key (salted with SECRET_KEY); not password or signature hashing. (triaged 2026-12-03)"
         },
         {
           "rule": "CSRF-001",
           "file": "hc/api/views.py",
           "content": "@csrf_exempt",
-          "verdict": "UNTRIAGED"
+          "verdict": "FP",
+          "note": "csrf_exempt on a ping or API-key endpoint (authorize / authorize_read decorators or a secret-UUID ping URL); no cookie session is used, so CSRF does not apply. (triaged 2026-12-03)"
         },
         {
           "rule": "CSRF-001",
           "file": "hc/api/views.py",
           "content": "@csrf_exempt",
-          "verdict": "UNTRIAGED"
+          "verdict": "FP",
+          "note": "csrf_exempt on a ping or API-key endpoint (authorize / authorize_read decorators or a secret-UUID ping URL); no cookie session is used, so CSRF does not apply. (triaged 2026-12-03)"
         },
         {
           "rule": "CSRF-001",
           "file": "hc/api/views.py",
           "content": "@csrf_exempt",
-          "verdict": "UNTRIAGED"
+          "verdict": "FP",
+          "note": "csrf_exempt on a ping or API-key endpoint (authorize / authorize_read decorators or a secret-UUID ping URL); no cookie session is used, so CSRF does not apply. (triaged 2026-12-03)"
         },
         {
           "rule": "CSRF-001",
           "file": "hc/api/views.py",
           "content": "@csrf_exempt",
-          "verdict": "UNTRIAGED"
+          "verdict": "FP",
+          "note": "csrf_exempt on a ping or API-key endpoint (authorize / authorize_read decorators or a secret-UUID ping URL); no cookie session is used, so CSRF does not apply. (triaged 2026-12-03)"
         },
         {
           "rule": "CSRF-001",
           "file": "hc/api/views.py",
           "content": "@csrf_exempt",
-          "verdict": "UNTRIAGED"
+          "verdict": "FP",
+          "note": "csrf_exempt on a ping or API-key endpoint (authorize / authorize_read decorators or a secret-UUID ping URL); no cookie session is used, so CSRF does not apply. (triaged 2026-12-03)"
         },
         {
           "rule": "CSRF-001",
           "file": "hc/api/views.py",
           "content": "@csrf_exempt",
-          "verdict": "UNTRIAGED"
+          "verdict": "FP",
+          "note": "csrf_exempt on a ping or API-key endpoint (authorize / authorize_read decorators or a secret-UUID ping URL); no cookie session is used, so CSRF does not apply. (triaged 2026-12-03)"
         },
         {
           "rule": "CSRF-001",
           "file": "hc/api/views.py",
           "content": "@csrf_exempt",
-          "verdict": "UNTRIAGED"
+          "verdict": "FP",
+          "note": "csrf_exempt on a ping or API-key endpoint (authorize / authorize_read decorators or a secret-UUID ping URL); no cookie session is used, so CSRF does not apply. (triaged 2026-12-03)"
         },
         {
           "rule": "CSRF-001",
           "file": "hc/api/views.py",
           "content": "@csrf_exempt",
-          "verdict": "UNTRIAGED"
+          "verdict": "FP",
+          "note": "csrf_exempt on a ping or API-key endpoint (authorize / authorize_read decorators or a secret-UUID ping URL); no cookie session is used, so CSRF does not apply. (triaged 2026-12-03)"
         },
         {
           "rule": "CSRF-001",
           "file": "hc/api/views.py",
           "content": "@csrf_exempt",
-          "verdict": "UNTRIAGED"
+          "verdict": "FP",
+          "note": "csrf_exempt on a ping or API-key endpoint (authorize / authorize_read decorators or a secret-UUID ping URL); no cookie session is used, so CSRF does not apply. (triaged 2026-12-03)"
         },
         {
           "rule": "CSRF-001",
           "file": "hc/api/views.py",
           "content": "@csrf_exempt",
-          "verdict": "UNTRIAGED"
+          "verdict": "FP",
+          "note": "csrf_exempt on a ping or API-key endpoint (authorize / authorize_read decorators or a secret-UUID ping URL); no cookie session is used, so CSRF does not apply. (triaged 2026-12-03)"
         },
         {
           "rule": "CSRF-001",
           "file": "hc/api/views.py",
           "content": "@csrf_exempt",
-          "verdict": "UNTRIAGED"
+          "verdict": "FP",
+          "note": "csrf_exempt on a ping or API-key endpoint (authorize / authorize_read decorators or a secret-UUID ping URL); no cookie session is used, so CSRF does not apply. (triaged 2026-12-03)"
         },
         {
           "rule": "CSRF-001",
           "file": "hc/api/views.py",
           "content": "@csrf_exempt",
-          "verdict": "UNTRIAGED"
+          "verdict": "FP",
+          "note": "csrf_exempt on a ping or API-key endpoint (authorize / authorize_read decorators or a secret-UUID ping URL); no cookie session is used, so CSRF does not apply. (triaged 2026-12-03)"
         },
         {
           "rule": "CSRF-001",
           "file": "hc/api/views.py",
           "content": "@csrf_exempt",
-          "verdict": "UNTRIAGED"
+          "verdict": "FP",
+          "note": "csrf_exempt on a ping or API-key endpoint (authorize / authorize_read decorators or a secret-UUID ping URL); no cookie session is used, so CSRF does not apply. (triaged 2026-12-03)"
         },
         {
           "rule": "CSRF-001",
           "file": "hc/api/views.py",
           "content": "@csrf_exempt",
-          "verdict": "UNTRIAGED"
+          "verdict": "FP",
+          "note": "csrf_exempt on a ping or API-key endpoint (authorize / authorize_read decorators or a secret-UUID ping URL); no cookie session is used, so CSRF does not apply. (triaged 2026-12-03)"
         },
         {
           "rule": "AUTH-001",
           "file": "hc/api/views.py",
           "content": "def notification_status(request: HttpRequest, code: UUID) -> HttpResponse:",
-          "verdict": "UNTRIAGED"
+          "verdict": "FP",
+          "note": "notification_status is a delivery-status callback addressed by a one-hour UUID capability; it only records an error flag. (triaged 2026-12-03)"
         },
         {
           "rule": "CSRF-001",
           "file": "hc/api/views.py",
           "content": "@csrf_exempt",
-          "verdict": "UNTRIAGED"
+          "verdict": "FP",
+          "note": "csrf_exempt on a ping or API-key endpoint (authorize / authorize_read decorators or a secret-UUID ping URL); no cookie session is used, so CSRF does not apply. (triaged 2026-12-03)"
         },
         {
           "rule": "AST-PATH-002",
           "file": "hc/front/management/commands/pygmentize.py",
           "content": "with open(f\"templates/front/snippets/{name}.txt\") as f:",
-          "verdict": "UNTRIAGED"
+          "verdict": "FP",
+          "note": "Developer management command; the snippet names are constants in the same file. (triaged 2026-12-03)"
         },
         {
           "rule": "AST-PATH-002",
           "file": "hc/front/management/commands/pygmentize.py",
           "content": "with open(f\"templates/front/snippets/{name}.html\", \"w\") as out:",
-          "verdict": "UNTRIAGED"
+          "verdict": "FP",
+          "note": "Developer management command; the snippet names are constants in the same file. (triaged 2026-12-03)"
         },
         {
           "rule": "AST-PATH-004",
           "file": "hc/front/management/commands/render_docs.py",
           "content": "for src_path in path.glob(\"*.md\"):",
-          "verdict": "UNTRIAGED"
+          "verdict": "FP",
+          "note": "Developer management command globbing the repository's own docs directory. (triaged 2026-12-03)"
         },
         {
           "rule": "PY-ASSERT-001",
           "file": "hc/front/views.py",
           "content": "assert request.user.is_authenticated",
-          "verdict": "UNTRIAGED"
+          "verdict": "FP",
+          "note": "assert used for type narrowing after the login check; not a security control. (triaged 2026-12-03)"
         },
         {
           "rule": "PY-ASSERT-001",
           "file": "hc/front/views.py",
           "content": "assert request.user.is_authenticated",
-          "verdict": "UNTRIAGED"
+          "verdict": "FP",
+          "note": "assert used for type narrowing after the login check; not a security control. (triaged 2026-12-03)"
         },
         {
           "rule": "CSRF-001",
           "file": "hc/front/views.py",
           "content": "@csrf_exempt",
-          "verdict": "UNTRIAGED"
+          "verdict": "FP",
+          "note": "csrf_exempt on docs_search, a read-only GET search over the bundled docs. (triaged 2026-12-03)"
         },
         {
           "rule": "AUTH-001",
           "file": "hc/front/views.py",
           "content": "def cron_preview(request: HttpRequest) -> HttpResponse:",
-          "verdict": "UNTRIAGED"
+          "verdict": "FP",
+          "note": "cron_preview is a POST-only pure computation (shows the next run times); it reads and writes no account data. (triaged 2026-12-03)"
         },
         {
           "rule": "CSRF-001",
           "file": "hc/integrations/email/views.py",
           "content": "@csrf_exempt",
-          "verdict": "UNTRIAGED"
+          "verdict": "FP",
+          "note": "csrf_exempt on the email unsubscribe link: signed, timestamped token, GET only shows a confirmation form. (triaged 2026-12-03)"
         },
         {
           "rule": "XSS-004",
@@ -450,13 +490,15 @@
           "rule": "AST-REDIR-002",
           "file": "hc/integrations/po/views.py",
           "content": "return redirect(subscription_url)",
-          "verdict": "UNTRIAGED"
+          "verdict": "FP",
+          "note": "Redirect target is the PUSHOVER_SUBSCRIPTION_URL setting plus urlencoded query parameters, not a request value. (triaged 2026-12-03)"
         },
         {
           "rule": "AST-CMD-001",
           "file": "hc/integrations/shell/transport.py",
           "content": "code = os.system(cmd)",
-          "verdict": "UNTRIAGED"
+          "verdict": "HARDENING",
+          "note": "Shell integration runs admin-configured commands by design, and only when SHELL_ENABLED is set (off by default). (triaged 2026-12-03)"
         },
         {
           "rule": "XSS-004",
@@ -469,43 +511,50 @@
           "rule": "CSRF-001",
           "file": "hc/integrations/telegram/views.py",
           "content": "@csrf_exempt",
-          "verdict": "UNTRIAGED"
+          "verdict": "FP",
+          "note": "csrf_exempt on the Telegram webhook, which cannot carry a CSRF token; it is POST-only. (triaged 2026-12-03)"
         },
         {
           "rule": "AUTH-001",
           "file": "hc/integrations/telegram/views.py",
           "content": "def telegram_bot(request: HttpRequest) -> HttpResponse:",
-          "verdict": "UNTRIAGED"
+          "verdict": "HARDENING",
+          "note": "Telegram webhook is public by necessity and does not verify a secret-token header; a forged update can only produce a signed link for the sender. (triaged 2026-12-03)"
         },
         {
           "rule": "XSS-001",
           "file": "static/js/badges.js",
           "content": "document.getElementById(\"preview\").innerHTML = data;",
-          "verdict": "UNTRIAGED"
+          "verdict": "FP",
+          "note": "innerHTML receives an HTML fragment from the app's own endpoint, rendered by auto-escaping Django templates; no external source reaches it. (triaged 2026-12-03)"
         },
         {
           "rule": "XSS-001",
           "file": "static/js/log.js",
           "content": "tbody.innerHTML = data;",
-          "verdict": "UNTRIAGED"
+          "verdict": "FP",
+          "note": "innerHTML receives an HTML fragment from the app's own endpoint, rendered by auto-escaping Django templates; no external source reaches it. (triaged 2026-12-03)"
         },
         {
           "rule": "XSS-001",
           "file": "static/js/log.js",
           "content": "tbody.innerHTML = data;",
-          "verdict": "UNTRIAGED"
+          "verdict": "FP",
+          "note": "innerHTML receives an HTML fragment from the app's own endpoint, rendered by auto-escaping Django templates; no external source reaches it. (triaged 2026-12-03)"
         },
         {
           "rule": "XSS-001",
           "file": "static/js/signup.js",
           "content": "resultLine.innerHTML = text;",
-          "verdict": "UNTRIAGED"
+          "verdict": "FP",
+          "note": "innerHTML receives an HTML fragment from the app's own endpoint, rendered by auto-escaping Django templates; no external source reaches it. (triaged 2026-12-03)"
         },
         {
           "rule": "CSRF-002",
           "file": "templates/accounts/unsubscribe_submit.html",
           "content": "<form id=\"form\" method=\"post\">",
-          "verdict": "UNTRIAGED"
+          "verdict": "FP",
+          "note": "The form lives in a view that is csrf_exempt on purpose: access is by a signed link and the action is a confirmation button. (triaged 2026-12-03)"
         },
         {
           "rule": "XSS-004",
