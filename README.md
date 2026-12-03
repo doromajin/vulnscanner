@@ -11,6 +11,11 @@ No active exploitation, no network attacks.
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![OWASP](https://img.shields.io/badge/OWASP-Top%2010-red)](https://owasp.org/www-project-top-ten/)
 
+**Documentation:** [`docs/BENCHMARKS.md`](docs/BENCHMARKS.md) (how every accuracy number is measured and
+reproduced, including real-OSS precision) · [`CLAUDE.md`](CLAUDE.md) (rules for AI-assisted development:
+push gates, benchmark-overfitting checks, what is never committed) · [`disclosures/`](disclosures/)
+(responsible-disclosure drafts) · [`docs/`](docs/) (design notes).
+
 ---
 
 ## Supported languages
@@ -90,9 +95,12 @@ Sanitizer names are recorded in `TaintInfo.sanitizers` for audit trails.
 
 ---
 
-## Detection rules (100 total)
+## Detection rules
 
-### AST rules — Python only (24 rules)
+### Python AST rules (24 rules)
+
+The other languages' AST analyzers (`analyzers/ast_*.py`: PHP, Java, JS/TS, Ruby, Go, C#, C/C++, Rust) carry
+their own rule IDs and are not listed here.
 
 | Category | Rule IDs | Severity |
 |---|---|---|
@@ -129,7 +137,7 @@ Sanitizer names are recorded in `TaintInfo.sanitizers` for audit trails.
 ### Test suite
 
 ```
-276 tests passing  (pytest tests/)
+2,313 tests passing, 2 expected failures  (pytest tests/, measured 2026-12-03)
 ```
 
 ### Recall check — detection rate + precision
@@ -288,6 +296,8 @@ vulnscan knowledge list
 vulnscanner/
   analyzers/
     ast_python.py        # Python AST taint engine (24 AST rules)
+    ast_java.py / ast_php.py / ast_js.py / ast_typescript.py / ast_ruby.py
+    ast_go.py / ast_csharp.py / ast_c.py / ast_rust.py   # AST engines for the other languages
     xss.py               # XSS detection (regex rules; AST taint lives in analyzers/ast_*.py)
     sql_injection.py
     command_injection.py
