@@ -6304,9 +6304,18 @@ class JavaASTAnalyzer(BaseAnalyzer):
                     _des_line = _creator_line(_des_path, node)
                     if _des_line in dead_lines:
                         continue
-                    _add(node, VulnType.INSECURE_DESERIALIZATION, Severity.CRITICAL, "JAST-DESER-001",
+                    _des_sev, _des_note = Severity.CRITICAL, ""
+                    try:
+                        from vulnscanner.analyzers.deserialization import java_deser_has_untrusted_input as _has_in
+                        if not _has_in("\n".join(lines)):
+                            _des_sev = Severity.MEDIUM
+                            _des_note = (" [needs_review: no request, network or stream-parameter input "
+                                         "in this file — check where the bytes come from]")
+                    except Exception:
+                        pass
+                    _add(node, VulnType.INSECURE_DESERIALIZATION, _des_sev, "JAST-DESER-001",
                          "new ObjectInputStream() — deserializes untrusted data; "
-                         "use ObjectInputFilter (Java 9+) or a safe format like JSON",
+                         "use ObjectInputFilter (Java 9+) or a safe format like JSON" + _des_note,
                          line_override=_des_line)
         except Exception:
             pass

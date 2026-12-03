@@ -112,6 +112,24 @@ _PHP_REQUEST_INPUT_RE = re.compile(
 )
 
 
+# Java: anything in the file that can hand attacker-controlled bytes to a deserializer: HTTP/servlet/
+# reactive request types, request-binding annotations, sockets and URL streams, and methods that take a
+# stream or byte[] parameter (provenance is then the caller's, so stay conservative).
+_JAVA_UNTRUSTED_INPUT_RE = re.compile(
+    r"\bHttpServletRequest\b|\bServletInputStream\b|\bServerRequest\b|\bServerWebExchange\b"
+    r"|@RequestBody\b|@RequestParam\b|@RequestPart\b|\bMultipartFile\b|\bFilePart\b"
+    r"|\bSocket\b|\bServerSocket\b|\bgetInputStream\s*\(|\bURLConnection\b|\bopenStream\s*\("
+    r"|\bHttpClient\b|\bWebClient\b|\bRestTemplate\b|\bSystem\.in\b|\bgetParameter\w*\s*\(|\bgetHeader\w*\s*\("
+    r"|\bInputStream\s+\w+\s*[,)]|\bbyte\s*\[\s*\]\s*\w+\s*[,)]"
+)
+
+
+def java_deser_has_untrusted_input(content: str) -> bool:
+    """False only when the Java file shows no sign of externally supplied data (e.g. it reads back
+    bytes the application stored itself); the deserialization finding is then a needs_review MEDIUM."""
+    return bool(_JAVA_UNTRUSTED_INPUT_RE.search(content))
+
+
 # Java: a deserialization stream that is already restricted.  A subclass of ObjectInputStream whose
 # resolveClass() rejects classes (allow/deny list), ValidatingObjectInputStream or an ObjectInputFilter
 # make DESER-005 (generic ObjectInputStream/readObject) a false positive.
@@ -292,6 +310,11 @@ class DeserializationAnalyzer(BaseAnalyzer):
                     if _java_ois_line_restricted(lines, lineno, _ois_types):
                         continue
 
+                if (rule_id == "DESER-005" and file_path.endswith(".java")
+                        and severity == Severity.CRITICAL
+                        and not java_deser_has_untrusted_input(content)):
+                    severity = Severity.MEDIUM
+                    description += " [needs_review: no request, network or stream-parameter input in this file — check where the bytes come from]"
                 if rule_id == "DESER-004" and _is_migration_path(file_path):
                     severity = Severity.LOW
                     description += " [low_reach: one-off schema migration reading the application's own database]"
