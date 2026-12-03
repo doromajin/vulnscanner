@@ -34,6 +34,7 @@ method-level scoring (finding inside `bad()` = TP, inside `good()` = FP).
 ## Juliet Test Suite, Java (CWE23 / CWE80 / CWE89)
 
 - Last recorded 2026-10-29: TP=4646, FP=20, FN=304, TN=3310, Precision 0.996, Recall 0.939, F1 0.966
+- Re-measured 2026-12-03 with the in-repo `score_juliet.py`: CWE23 TP=556 FP=0 FN=104 TN=444 and CWE80 TP=990 FP=0 FN=0 TN=666, both identical to the record above. CWE89 (scanned as s01..s04 separately, 4 workers each, results merged): TP=3100 FP=20 FN=200 TN=2200, identical to the record. Run CWE89 per subdirectory: one scan of the whole directory (32 MiB of Java) needs about 1.8 GB per worker and exhausted a 15.5 GB machine; split into s01..s04 the per-worker peak stayed at 350-535 MB and the four scans took 221+183+284+197 s (about 15 min in total).
 - The 20 remaining FPs are all `Environment_*_31/_42` variants (`System.getenv` is deliberately not a taint source).
 - Scan one CWE directory at a time (CWE89 takes ~17-20 min, CWE23/80 ~9 min):
   `python -m vulnscanner.cli scan <juliet>/Java/src/testcases/<CWE dir> -o out.json`
@@ -47,6 +48,7 @@ method-level scoring (finding inside `bad()` = TP, inside `good()` = FP).
 ## SecuriBench Micro (Java)
 
 - Last recorded 2026-10-29: TP=95, FP=4, FN=13, TN=11, Precision 0.960, Recall 0.880, F1 0.918
+- Re-measured 2026-12-03 with the in-repo `score_securibench.py` after the Python taint and Java deserialization fixes: identical result (TP=95, FP=4, FN=13, TN=11, F1 0.918).
 - The remaining FPs are cases that need predicate/path analysis (correlated booleans) or threading analysis; remaining FNs need alias analysis, reflection, or deeper interprocedural analysis.
 - Scoring: `python score_securibench.py <results.json>`. Set `SECURIBENCH_ROOT` to the directory that holds the answer key `index.html`.
 
