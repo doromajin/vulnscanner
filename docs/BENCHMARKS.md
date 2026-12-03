@@ -19,6 +19,7 @@ method-level scoring (finding inside `bad()` = TP, inside `good()` = FP).
 - Corpus: OWASP Benchmark v1.2, placed at `owasp_benchmark/` (expects `expectedresults-1.2.csv`)
 - Run: `python owasp_score.py`
 - Re-measured 2026-12-03 (929 s, 2740 cases, `trustbound` excluded): TP=1332, FP=0, TN=1282, FN=0 -> **+1.000** (TPR 100%, FPR 0%). Earlier record: +0.943 (2026-07-09).
+- Overfitting audit (2026-12-03): no OWASP-specific class/method names are hard-coded in `vulnscanner/`. The one benchmark-specific source, `getTheParameter` (SeparateClassRequest wrapper), is externalized in `custom_taint_sources.json` as required. The `readLine`/`getString` any-qualifier sources are broad and apply to every Java project, so they may raise real-world FPs; real-OSS impact is not yet measured.
 - **Caution:** a perfect score on a synthetic benchmark that the rules were developed against is not evidence of real-world accuracy, and it may indicate overfitting to the benchmark's structure. See "Real-OSS precision" below, and do not quote this number without that context.
 
 ## OWASP Benchmark for Python
