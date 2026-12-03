@@ -18,11 +18,14 @@ No active exploitation, no network attacks.
 | Language | Analysis method |
 |---|---|
 | Python | AST taint analysis + regex fallback |
-| PHP | Regex + 1-hop taint tracking (XSS-008) |
-| JavaScript / TypeScript | Regex |
-| Java | Regex |
-| Ruby | Regex |
+| PHP | tree-sitter AST taint analysis (multi-hop) + regex rules |
+| JavaScript / TypeScript | tree-sitter AST taint analysis + regex rules |
+| Java | javalang AST taint analysis + regex rules |
+| Ruby, Go, C# | tree-sitter AST analysis + regex rules |
+| C / C++, Rust | AST analysis (partial coverage) + regex rules |
 | HTML | Regex |
+
+tree-sitter / javalang are optional; when missing, the corresponding analyzer is skipped and regex rules still run.
 
 ---
 
@@ -266,11 +269,9 @@ vulnscan knowledge list
 
 | Area | Detail |
 |---|---|
-| **PHP taint (XSS-008)** | 1-hop only: `$_GET/$_POST → $var → echo`. Multi-hop chains and function-call boundaries are not tracked. |
-| **Interprocedural analysis** | Taint does not follow values across function call boundaries in any language. A tainted argument passed to a helper function is not tracked inside the callee. |
-| **AST analysis scope** | Python only. PHP, Java, Ruby, and JavaScript use regex rules with no data-flow awareness. |
-| **PHP sanitizers** | `intval()`, `floatval()` are not recognized as PHP sanitizers; only Python's `int()`, `float()`, `bool()` guarantee CLEAN status. |
-| **Multi-line PHP statements** | The PHP assignment regex matches single-line statements only. |
+| **Interprocedural / cross-file analysis** | Supported to varying degrees per language (pre-pass over all files, fixed-point propagation). Dynamic dispatch, reflection and dynamic imports are not resolved and fall back to UNKNOWN. |
+| **AST analysis coverage** | Depth differs by language; Python is the most mature. Other languages' AST analyzers are less complete and rely more on regex rules. |
+| **Sanitizers** | Type-coercion functions (`int()`, `float()`, `bool()`, PHP `intval()`/`floatval()`) are treated as sanitizers. Context-specific sanitizers (e.g. `html.escape`) only suppress the matching vulnerability class. |
 | **Taint recursion depth** | `_taint_of()` recurses to a maximum depth of 4; deeply nested expressions fall back to UNKNOWN (→ MEDIUM severity). |
 | **No runtime context** | Static analysis only. Cannot detect issues that depend on runtime configuration or dynamic code generation. |
 | **GitHub API rate limits** | Unauthenticated: 60 requests/hour. Set `GITHUB_TOKEN` for 5,000/hour. |
@@ -283,7 +284,7 @@ vulnscan knowledge list
 vulnscanner/
   analyzers/
     ast_python.py        # Python AST taint engine (24 AST rules)
-    xss.py               # XSS detection incl. PHP 1-hop taint (XSS-008)
+    xss.py               # XSS detection (regex rules; AST taint lives in analyzers/ast_*.py)
     sql_injection.py
     command_injection.py
     path_traversal.py
