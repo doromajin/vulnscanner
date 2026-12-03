@@ -3315,6 +3315,20 @@ def _collect_scope_assignments(
                 lookup_key = (conf_name, str(section_arg.value), str(key_arg.value))
                 result[lookup_key] = val_arg
 
+    # Fifth-b pass: in-memory buffers — buf.write(x) accumulates into buf.getvalue().
+    # Pattern: `buf = io.StringIO(); buf.write(user_input); query = buf.getvalue()`
+    for node in nodes:
+        if (isinstance(node, ast.Expr)
+                and isinstance(node.value, ast.Call)
+                and isinstance(node.value.func, ast.Attribute)
+                and node.value.func.attr == "write"
+                and isinstance(node.value.func.value, ast.Name)
+                and len(node.value.args) == 1):
+            _buf_key = (node.value.func.value.id, "__buf__")
+            _prev = result.get(_buf_key)
+            _arg = node.value.args[0]
+            result[_buf_key] = ast.BinOp(left=_prev, op=ast.Add(), right=_arg) if _prev is not None else _arg
+
     # Sixth pass: walrus operator (x := expr) — NamedExpr. Python 3.8+.
     # Pattern: `if (uid := request.GET.get('id')): cursor.execute(uid)`
     for node in nodes:
@@ -3833,7 +3847,23 @@ def _taint_of(
                                  source=f"*.{attr}()")
 
             # Getter/transform methods on clean objects remain clean (e.g. CLEAN.split("/"))
-            if obj_taint.status == TaintStatus.CLEAN and attr in _GETTER_METHODS:
+            # In-memory buffer read back: taint of everything written with buf.write(...).
+            if (attr == "getvalue" and isinstance(node.func.value, ast.Name)
+                    and assignments is not None and (node.func.value.id, "__buf__") in assignments):
+                return _taint_of(assignments[(node.func.value.id, "__buf__")],
+                                 assignments, class_attrs, _depth + 1)
+
+            # A ConfigParser key written by conf.set(section, key, tainted) is resolved below.
+            _conf_key_stored = (
+                attr in {"get", "getboolean", "getint", "getfloat"}
+                and isinstance(node.func.value, ast.Name)
+                and len(node.args) >= 2
+                and isinstance(node.args[0], ast.Constant)
+                and isinstance(node.args[1], ast.Constant)
+                and assignments is not None
+                and (node.func.value.id, str(node.args[0].value), str(node.args[1].value)) in assignments
+            )
+            if obj_taint.status == TaintStatus.CLEAN and attr in _GETTER_METHODS and not _conf_key_stored:
                 return CLEAN_LITERAL
 
             # String template methods: propagate worst taint from object + args
@@ -3866,8 +3896,13 @@ def _taint_of(
             # Template methods (format/join/replace) propagate taint from args and are handled
             # above; everything else (strftime, isoformat, encode, etc.) is a transform of
             # a clean value and cannot introduce user-controlled content.
+            # Only when every argument is CLEAN too: a clean receiver can still pass a tainted
+            # argument through (thing = make(); thing.process(user_input)).
             if obj_taint.status == TaintStatus.CLEAN:
-                return CLEAN_LITERAL
+                _arg_nodes = list(node.args) + [kw.value for kw in node.keywords]
+                if all(_taint_of(a, assignments, class_attrs, _depth + 1).status == TaintStatus.CLEAN
+                       for a in _arg_nodes):
+                    return CLEAN_LITERAL
 
         # Cross-file class method resolution: evaluate all known class implementations of
         # this method and derive a consensus taint result.  Handles two real patterns:

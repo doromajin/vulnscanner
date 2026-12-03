@@ -2466,6 +2466,64 @@ class TestDatetimeCleanSources:
         path_fps = [f for f in findings if "PATH" in f.rule_id and not f.suppression_reason]
         assert not path_fps, f"datetime.now().strftime() path must not FP: {path_fps}"
 
+    def test_clean_receiver_with_tainted_arg_still_detected(self):
+        """TP: a clean-constructed object passing a request value through must stay tainted."""
+        code = (
+            "import sqlite3\n"
+            "from flask import request\n"
+            "class Wrapper:\n"
+            "    def process(self, v):\n"
+            "        return v\n"
+            "def view():\n"
+            "    helper = Wrapper()\n"
+            "    q = helper.process(request.args.get('id'))\n"
+            "    sqlite3.connect('db').cursor().execute('SELECT * FROM t WHERE id=' + q)\n"
+        )
+        findings = self._scan(code)
+        sql = [f for f in findings if "SQL" in f.rule_id and not f.suppression_reason]
+        assert sql, "tainted arg through a clean-constructed object must still be reported"
+
+    def test_clean_receiver_with_clean_arg_no_fp(self):
+        """FP guard: a clean receiver with only clean arguments stays clean."""
+        code = (
+            "import sqlite3\n"
+            "from datetime import datetime\n"
+            "def job():\n"
+            "    ts = datetime.now().strftime('%Y%m%d')\n"
+            "    sqlite3.connect('db').cursor().execute('SELECT * FROM t WHERE d=' + ts)\n"
+        )
+        findings = self._scan(code)
+        sql = [f for f in findings if "SQL" in f.rule_id and not f.suppression_reason]
+        assert not sql, f"clean receiver with clean args must not FP: {sql}"
+
+    def test_stringio_write_getvalue_taint(self):
+        """TP: taint written into an in-memory buffer survives getvalue()."""
+        code = (
+            "import io, sqlite3\n"
+            "from flask import request\n"
+            "def view():\n"
+            "    buf = io.StringIO()\n"
+            "    buf.write('SELECT * FROM t WHERE id=')\n"
+            "    buf.write(request.args.get('id'))\n"
+            "    sqlite3.connect('db').cursor().execute(buf.getvalue())\n"
+        )
+        findings = self._scan(code)
+        sql = [f for f in findings if "SQL" in f.rule_id and not f.suppression_reason]
+        assert sql, "StringIO.write(tainted) then getvalue() must be reported"
+
+    def test_stringio_constant_write_no_fp(self):
+        """FP guard: a buffer holding only constants is not tainted."""
+        code = (
+            "import io, sqlite3\n"
+            "def job():\n"
+            "    buf = io.StringIO()\n"
+            "    buf.write('SELECT 1')\n"
+            "    sqlite3.connect('db').cursor().execute(buf.getvalue())\n"
+        )
+        findings = self._scan(code)
+        sql = [f for f in findings if "SQL" in f.rule_id and not f.suppression_reason]
+        assert not sql, f"constant-only buffer must not FP: {sql}"
+
     def test_date_today_no_path_fp(self):
         """date.today().isoformat() used as path must not FP."""
         code = (
