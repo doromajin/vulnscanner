@@ -37,7 +37,7 @@ method-level scoring (finding inside `bad()` = TP, inside `good()` = FP).
 - The 20 remaining FPs are all `Environment_*_31/_42` variants (`System.getenv` is deliberately not a taint source).
 - Scan one CWE directory at a time (CWE89 takes ~17-20 min, CWE23/80 ~9 min):
   `python -m vulnscanner.cli scan <juliet>/Java/src/testcases/<CWE dir> -o out.json`
-- **Gap:** the Java scoring script (`score_juliet_v2.py`) currently lives outside this repository and must be added before this number is independently reproducible.
+- Scoring: `python score_juliet.py <results.json>` (scores one CWE per result file; sum the counts to combine). Set `JULIET_JAVA_TESTCASES` to the `Java/src/testcases` directory of your Juliet copy.
 
 ## Juliet Test Suite, C/C++
 
@@ -48,7 +48,7 @@ method-level scoring (finding inside `bad()` = TP, inside `good()` = FP).
 
 - Last recorded 2026-10-29: TP=95, FP=4, FN=13, TN=11, Precision 0.960, Recall 0.880, F1 0.918
 - The remaining FPs are cases that need predicate/path analysis (correlated booleans) or threading analysis; remaining FNs need alias analysis, reflection, or deeper interprocedural analysis.
-- **Gap:** the scoring script (`score_securibench.py`) is outside this repository, as above.
+- Scoring: `python score_securibench.py <results.json>`. Set `SECURIBENCH_ROOT` to the directory that holds the answer key `index.html`.
 
 ## Internal regression set
 
@@ -65,5 +65,4 @@ and C/C++ rules. Treat benchmark numbers above as an upper bound on real-world q
 ## Known open items
 
 1. Investigate the OWASP Java 100% result for benchmark-specific rules (see the overfitting checks in CLAUDE.md), and re-run `recall_check.py` and a real-OSS rescan alongside it.
-2. Move the Juliet and SecuriBench scoring scripts into the repository.
-3. Add a one-command runner that regenerates this table.
+2. Add a one-command runner that regenerates this table.
