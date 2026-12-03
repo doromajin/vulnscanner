@@ -60,3 +60,6 @@ Thumbs.db
 
 # ground-truth labels for real-world findings (not scan output)
 !recall/real_world/*.json
+
+# Undisclosed vulnerability reports stay local until the fix or advisory is public
+disclosures/ytdlp2strm-eval-injection/
