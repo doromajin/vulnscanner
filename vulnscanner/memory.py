@@ -26,6 +26,11 @@ WORKER_BASE_BYTES = 150 * MB
 WORKER_TEXT_FACTOR = 1.0
 PARENT_BASE_BYTES = 150 * MB
 PARENT_TEXT_FACTOR = 1.0
+# Java keeps javalang parse trees and the cross-file context in every worker, so its memory grows with
+# the Java source: measured PrivateUsage of Juliet CWE89 on Windows (one worker 533 MB at 9.4 MiB of
+# Java, 967 MB at 17.4 MiB, i.e. ~56x the text; parent ~25x), rounded to ~54x + the base below.
+JAVA_WORKER_TEXT_FACTOR = 54.0
+JAVA_PARENT_TEXT_FACTOR = 25.0
 # Share of the free memory the scan may plan to use; the rest is for the OS, the browser, the IDE.
 USABLE_FRACTION = 0.6
 
@@ -88,23 +93,29 @@ def _env_float(name: str, default: float) -> float:
     return value if value >= 0 else default
 
 
-def worker_memory_bytes(text_bytes: int) -> int:
-    """Planned peak memory of one worker process for a repository holding *text_bytes* of source.
+def worker_memory_bytes(text_bytes: int, java_bytes: int = 0) -> int:
+    """Planned peak memory of one worker process for a repository holding *text_bytes* of source,
+    *java_bytes* of which is Java (much heavier per byte than the other languages).
 
-    ``VULNSCANNER_WORKER_BASE_MB`` and ``VULNSCANNER_WORKER_TEXT_FACTOR`` replace the calibrated
-    defaults (re-measure on other hardware without touching the code).
+    ``VULNSCANNER_WORKER_BASE_MB``, ``VULNSCANNER_WORKER_TEXT_FACTOR`` and
+    ``VULNSCANNER_WORKER_JAVA_FACTOR`` replace the calibrated defaults (re-measure on other
+    hardware without touching the code).
     """
     base = _env_float("VULNSCANNER_WORKER_BASE_MB", WORKER_BASE_BYTES / MB) * MB
     factor = _env_float("VULNSCANNER_WORKER_TEXT_FACTOR", WORKER_TEXT_FACTOR)
-    return int(base + factor * text_bytes)
+    java_factor = _env_float("VULNSCANNER_WORKER_JAVA_FACTOR", JAVA_WORKER_TEXT_FACTOR)
+    java = min(max(java_bytes, 0), text_bytes)
+    return int(base + factor * (text_bytes - java) + java_factor * java)
 
 
-def max_workers_for_memory(text_bytes: int, available_bytes: int | None) -> int | None:
+def max_workers_for_memory(text_bytes: int, available_bytes: int | None, java_bytes: int = 0) -> int | None:
     """Most worker processes the free memory can carry (>= 0); None when the free memory is unknown."""
     if available_bytes is None:
         return None
-    parent = PARENT_BASE_BYTES + PARENT_TEXT_FACTOR * text_bytes
+    java = min(max(java_bytes, 0), text_bytes)
+    parent = (PARENT_BASE_BYTES + PARENT_TEXT_FACTOR * (text_bytes - java)
+              + JAVA_PARENT_TEXT_FACTOR * java)
     budget = available_bytes * USABLE_FRACTION - parent
     if budget <= 0:
         return 0
-    return int(budget // worker_memory_bytes(text_bytes))
+    return int(budget // worker_memory_bytes(text_bytes, java_bytes))

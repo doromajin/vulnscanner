@@ -402,8 +402,10 @@ class VulnScanner:
             workers = min(cpus, int(_estimated_seconds(files) / _SECONDS_PER_WORKER))
             # Each worker holds a copy of the repository text: do not plan more of them than the
             # free memory carries (an explicit -w N is the user's call and is left alone).
+            sizes = [(str(path), sys.getsizeof(content)) for path, content in files]
             memory_cap = max_workers_for_memory(
-                sum(sys.getsizeof(content) for _, content in files), available_memory_bytes())
+                sum(size for _, size in sizes), available_memory_bytes(),
+                java_bytes=sum(size for path, size in sizes if path.endswith(".java")))
             if memory_cap is not None:
                 workers = min(workers, memory_cap)
             if mode == "process":

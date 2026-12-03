@@ -18,6 +18,33 @@ def test_cap_is_free_memory_divided_by_one_workers_peak():
     assert M.max_workers_for_memory(text, avail) == 8
 
 
+def test_java_source_costs_far_more_per_worker_than_other_languages():
+    text = 10 * MB
+    assert M.worker_memory_bytes(text, java_bytes=text) > 3 * M.worker_memory_bytes(text)
+    # the default (no Java) estimate is unchanged
+    assert M.worker_memory_bytes(text, java_bytes=0) == M.worker_memory_bytes(text)
+
+
+def test_java_estimate_covers_the_measured_worker_peaks():
+    """Measured PrivateUsage of one worker (Windows, Juliet CWE89): 533 MB at 9.43 MiB, 967 MB at 17.39 MiB."""
+    assert M.worker_memory_bytes(int(9.43 * MB), int(9.43 * MB)) >= 533 * MB
+    assert M.worker_memory_bytes(int(17.39 * MB), int(17.39 * MB)) >= 967 * MB
+
+
+def test_a_large_java_repository_gets_fewer_workers_than_a_same_sized_php_one():
+    avail = 7000 * MB
+    java = M.max_workers_for_memory(30 * MB, avail, java_bytes=30 * MB)
+    php = M.max_workers_for_memory(30 * MB, avail)
+    assert java is not None and php is not None and java < php
+
+
+def test_scanner_counts_only_dot_java_files_as_java(many_cpus, monkeypatch):
+    monkeypatch.setenv("VULNSCANNER_MEMORY_BUDGET_MB", "6000")
+    java_files = [(f"A{i}.java", "x" * 1_000_000) for i in range(30)]
+    php_files = [(f"a{i}.php", "x" * 1_000_000) for i in range(30)]
+    assert S.VulnScanner()._process_workers(java_files) < S.VulnScanner()._process_workers(php_files)
+
+
 def test_a_bigger_repository_allows_fewer_workers():
     avail = 8000 * MB
     assert M.max_workers_for_memory(10 * MB, avail) > M.max_workers_for_memory(400 * MB, avail)
