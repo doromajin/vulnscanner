@@ -68,17 +68,17 @@ there and nowhere else.
 
 Definition: precision = TP / (TP + FP + HARDENING), with DEP_ADVISORY (a different kind of
 finding) and UNTRIAGED (not yet looked at) left out of the denominator. Labelled
-2026-12-03, all 80 findings triaged:
+2026-12-03 (three Lychee findings added 2026-12-04), all 83 findings triaged:
 
 | Repo | TP | FP | HARDENING | DEP_ADVISORY |
 |---|---|---|---|---|
 | bludit | 5 | 3 | 2 | 0 |
-| Lychee | 0 | 1 | 1 | 1 |
+| Lychee | 0 | 2 | 3 | 1 |
 | kimai | 0 | 2 | 12 | 1 |
 | healthchecks | 0 | 44 | 8 | 0 |
-| total | 5 | 50 | 23 | 2 |
+| total | 5 | 51 | 25 | 2 |
 
-Precision is 5/78 = 6.4% (95% Wilson CI 2.8-14.1%); the looser TP/(TP+FP) is 5/55 = 9.1%.
+Precision is 5/81 = 6.2% (95% Wilson CI 2.7-13.6%); the looser TP/(TP+FP) is 5/56 = 8.9%.
 Most findings are CSRF-exempt endpoints that use API keys or signed links, `assert` used
 for typing, and SHA-1 used as a lookup key. Four repositories and five TPs is a small
 sample; read the interval, not the point value.
@@ -89,6 +89,25 @@ committed and its denominator was not defined. It is withdrawn. The same five TP
 anywhere from 6% to 56% depending on the denominator, which is why the definition is now
 fixed in one script. The 35 other repositories listed in `docs/repos_manifest.md` have
 no per-finding labels, so they say nothing about precision.
+
+### Unseen repositories (2026-12-03 scan, fixes 2026-12-04)
+
+Four repositories that are not in any test or label file were scanned once (CTFd, FreshRSS,
+jpetstore-6, openmrs-core; 784 findings). All 25 CRITICAL findings were checked: none is a
+real weakness. Three false-positive types were fixed, and the same repositories re-scanned:
+
+| Fix | Change in findings |
+|---|---|
+| `JAST-SQL-002` no longer fires on a typed JPA Criteria query object (checked per method) | openmrs-core 413 to 210 (203 fewer) |
+| `CSRF-002` accepts a `form.nonce()` field and a project-wide session-token check hook | CTFd 58 fewer |
+| `AUTH-001` recognises `*_only` decorators such as `authed_only` / `admins_only` | CTFd 9 fewer |
+
+No finding appeared that was not there before, and seven earlier Java repositories are
+unchanged (one new advisory line on halo's `package.json`). Only HIGH and CRITICAL samples
+were reviewed, not every finding; these repositories are now development data, so a further
+unseen set is needed to measure the next round. Still open from that scan: Java interface
+methods named `eval` reported as `CMD-004` (16 CRITICAL), and vendored `lib/` directories
+not treated as third-party code.
 
 ## Benchmark dependence of any-qualifier taint sources
 

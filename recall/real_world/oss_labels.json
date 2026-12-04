@@ -102,6 +102,27 @@
           "content": "axios==1.18.0",
           "verdict": "DEP_ADVISORY",
           "note": "Matches the advisory database; reachability not assessed."
+        },
+        {
+          "rule": "SEC-017",
+          "file": "resources/js/stores/LycheeState.ts",
+          "content": "dropbox_api_key: \"disabled\",",
+          "verdict": "FP",
+          "note": "Default value of the store (the literal string 'disabled'), not a credential. (triaged 2026-12-04)"
+        },
+        {
+          "rule": "BLADE-XSS-002",
+          "file": "resources/views/includes/footer.blade.php",
+          "content": "<p class=\"personal_text\">{!! $infos['additional_footer_text'] !!}</p>",
+          "verdict": "HARDENING",
+          "note": "Unescaped output of a footer text set by the site admin in the settings page; intended to allow markup. (triaged 2026-12-04)"
+        },
+        {
+          "rule": "BLADE-XSS-002",
+          "file": "resources/views/update/error.blade.php",
+          "content": "<div class=\"message\" style=\"padding: 10px;\">{!! $message !!}</div>",
+          "verdict": "HARDENING",
+          "note": "Update-error page prints an internal exception message unescaped; no request value reaches it, but escaping would be safer. (triaged 2026-12-04)"
         }
       ]
     },

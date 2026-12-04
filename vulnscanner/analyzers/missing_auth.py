@@ -82,6 +82,8 @@ _PY_AUTH_DEC_RE = re.compile(
     r'|permission_classes'
     r'|has_permission'
     r'|requires_permission'
+    r'|fresh_login_required'
+    r'|\w*(?:authed|admins?|staff|users?|members?|logged_in)_only'
     r')',
     re.IGNORECASE,
 )

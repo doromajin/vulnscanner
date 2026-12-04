@@ -18,10 +18,19 @@ _DJANGO_TOKEN_RE = re.compile(r'\{%[-\s]*csrf_token[-\s]*%\}', re.IGNORECASE)
 # Any other per-form token: Flask-WTF {{ form.csrf_token }} / hidden_tag(), Jinja csrftoken(),
 # Rails authenticity_token, an <input name="_xsrf"> ... anywhere inside the same <form>.
 _FORM_END_RE = re.compile(r'</form\s*>', re.IGNORECASE)
-_FORM_TOKEN_RE = re.compile(r'csrf|xsrf|authenticity_token|hidden_tag\s*\(', re.IGNORECASE)
+_FORM_TOKEN_RE = re.compile(
+    r'csrf|xsrf|authenticity_token|hidden_tag\s*\(|\bform\.nonce\b|name\s*=\s*["\']nonce["\']',
+    re.IGNORECASE)
 
 # Thymeleaf renders a hidden CSRF input into every `th:action` form while Spring Security is on.
 _THYMELEAF_ACTION_RE = re.compile(r'\bth:action\s*=', re.IGNORECASE)
+
+# Project-wide token check: a hook that compares a session-stored token with the token sent in the
+# form body or a request header and aborts on mismatch (session["nonce"] != request.form.get("nonce")).
+_SESSION_TOKEN_CHECK_RE = re.compile(
+    r'session\s*(?:\[|\.get\()\s*["\'](?:nonce|_?csrf\w*|_?xsrf\w*)["\']\s*[\])]?\s*!=\s*'
+    r'request\.(?:form|headers)(?:\.get\(|\[)',
+    re.IGNORECASE)
 
 # Header-based CSRF defence (Fetch-Metadata / Origin check, Go's http.CrossOriginProtection):
 # needs no token in the form, so a project that implements it is not exposed form by form.
@@ -43,6 +52,9 @@ def _project_has_header_csrf_defence() -> bool:
             continue
         low = text.lower()
         if "sec-fetch-site" in low and ("csrf" in low or "cross-origin" in low or "crossorigin" in low):
+            found = True
+            break
+        if path.endswith(".py") and _SESSION_TOKEN_CHECK_RE.search(text):
             found = True
             break
     _header_defence_local.entry = (contents, found)

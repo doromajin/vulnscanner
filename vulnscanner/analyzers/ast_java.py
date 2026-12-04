@@ -1034,6 +1034,28 @@ _JPA_METHODS = frozenset({
     "createQuery", "createNativeQuery", "createNamedQuery",
 })
 
+# JPA Criteria API query objects; passing one to createQuery() cannot splice a string into SQL.
+_CRITERIA_TYPES = frozenset({"CriteriaQuery", "CriteriaUpdate", "CriteriaDelete"})
+
+
+def _is_criteria_object(arg, tree, line: int) -> bool:
+    """True when arg is a plain variable declared as a Criteria API query type in its own method.
+
+    Scoped to the enclosing method: a file often reuses one name (``query``) as a String
+    parameter in one method and a CriteriaQuery local in another.
+    """
+    if not isinstance(arg, jt.MemberReference) or arg.qualifier:
+        return False
+    best = None
+    for _, m in tree.filter(jt.MethodDeclaration):
+        pos = getattr(m, "position", None)
+        if pos is not None and pos.line <= line and (best is None or pos.line >= best.position.line):
+            best = m
+    if best is None:
+        return False
+    types = _declared_types(best).get(arg.member)
+    return bool(types) and types <= _CRITERIA_TYPES
+
 _FILE_CLASSES = frozenset({
     "File", "FileInputStream", "FileOutputStream",
     "FileReader", "FileWriter", "RandomAccessFile",
@@ -4981,6 +5003,8 @@ class JavaASTAnalyzer(BaseAnalyzer):
                 elif node.member in _JPA_METHODS:
                     _et = _eff_tainted(node)
                     for arg in (node.arguments or []):
+                        if _is_criteria_object(arg, tree, _node_line(node)):
+                            continue  # typed Criteria API object: values are bound, not spliced
                         if _is_tainted(arg, _et):
                             _add(node, VulnType.SQL_INJECTION, Severity.HIGH, "JAST-SQL-002",
                                  f"JPA {node.member}() with user-controlled string — "
