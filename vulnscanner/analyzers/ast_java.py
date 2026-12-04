@@ -485,6 +485,12 @@ def build_java_cross_file_context(all_contents: dict[str, str]) -> JavaCrossFile
             pass
 
     # Build name-only reverse index once per hop (rebuilt after each registry update).
+    _direct_sink_names = {mk for (_, mk) in sink_registry}  # methods that contain a sink themselves
+    _defining_classes: dict[str, int] = {}
+    for _dc_tree, _dc_fp in parsed_trees:
+        for _, _dc_cls in _dc_tree.filter(jt.ClassDeclaration):
+            for _dc_name in {m.name for m in (_dc_cls.methods or [])}:
+                _defining_classes[_dc_name] = _defining_classes.get(_dc_name, 0) + 1
     for _hop in range(4):
         _changed_sr = False
         _sr_keys = set(sink_registry.keys())
@@ -512,6 +518,10 @@ def build_java_cross_file_context(all_contents: dict[str, str]) -> JavaCrossFile
             for q, mi_member, mi_args in data["mi"]:
                 if mi_member not in _sr_by_mn:
                     continue
+                if (not (q and q[0].isupper())
+                        and mi_member not in _direct_sink_names
+                        and _defining_classes.get(mi_member, 0) > _NAME_ONLY_MAX_CLASSES):
+                    continue  # polymorphic name (populate/save/...): a name alone does not identify the callee
                 candidates = (sink_registry.get((q, mi_member), {})
                               if q and q[0].isupper()
                               else _sr_by_mn.get(mi_member, {}))
@@ -1013,6 +1023,23 @@ def _receiver_may_be_jdbc(qualifier: str, declared: dict) -> bool:
     if not types:
         return True
     return any(t not in _NON_JDBC_TYPES and _JDBC_TYPE_HINT_RE.search(t) for t in types)
+
+
+# A method name registered as a sink in more than this many classes is a framework-wide interface
+# method; resolving a call to it by name alone would snowball across unrelated classes.
+_NAME_ONLY_MAX_CLASSES = 8
+
+_JDBC_SUPERCLASS_RE = re.compile(r"jdbc|template", re.I)
+
+
+def _unqualified_may_be_jdbc(tree) -> bool:
+    """An unqualified update()/query() is a JDBC call only when the class itself is a JdbcTemplate-like
+    type (extends JdbcTemplate / *JdbcDaoSupport ...); otherwise it is an inherited application method."""
+    for _, cls in tree.filter(jt.ClassDeclaration):
+        ext = getattr(cls, "extends", None)
+        if ext is not None and _JDBC_SUPERCLASS_RE.search(str(getattr(ext, "name", ""))):
+            return True
+    return False
 
 
 def _declared_types(tree) -> dict:
@@ -4993,6 +5020,8 @@ class JavaASTAnalyzer(BaseAnalyzer):
                         continue
                     if not q and node.member in _own_method_names:
                         continue  # unqualified call to a method this file defines itself
+                    if q in ("", "this") and not _unqualified_may_be_jdbc(tree):
+                        continue  # inherited from an application base class (e.g. entity service update(E))
                     # Only the FIRST argument is the SQL string; subsequent args are bound
                     # parameters and are safe (e.g. queryForObject(sql, type, param...)).
                     first_arg = (node.arguments or [None])[0]
