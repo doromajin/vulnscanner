@@ -113,6 +113,9 @@ class CommandInjectionAnalyzer(BaseAnalyzer):
     def analyze(self, file_path: str, content: str, repo_url: str = "") -> list[Finding]:
         findings = self._scan_lines(file_path, content, repo_url, _RULES, guard=_GUARD)
         findings = [f for f in findings if f.rule_id != "CMD-004" or _call_outside_string(f.line_content)]
+        if file_path.endswith(".java"):
+            findings = [f for f in findings
+                        if f.rule_id != "CMD-004" or not _JAVA_EVAL_DECL_RE.match(f.line_content)]
         if file_path.endswith((".js", ".ts")):
             lines = content.splitlines()
             findings = [f for f in findings
@@ -134,6 +137,13 @@ class CommandInjectionAnalyzer(BaseAnalyzer):
 
 
 _CMD004_RE = _RULES[3][1]
+
+# A Java method *declaration* named eval/exec: modifiers, a return type, the name, then a typed
+# first parameter (`Type name`).  A call never has two bare tokens inside its parentheses.
+_JAVA_EVAL_DECL_RE = re.compile(
+    r"\s*(?:@\w+\s+)*(?:(?:public|protected|private|static|final|abstract|default|synchronized)\s+)*"
+    r"(?:<[^>]+>\s+)?(?!return\b|throw\b|else\b|new\b)[\w.]+(?:<.*?>)?(?:\[\])*\s+(?:eval|exec)\s*\("
+    r"\s*(?:final\s+)?[\w.]+(?:<.*?>)?(?:\[\]|\.\.\.)?\s+\w+\s*[,)]")
 
 
 # ── PHP: a variable that only ever holds string literals is a constant ────────

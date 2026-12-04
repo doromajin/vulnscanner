@@ -156,11 +156,18 @@ def is_minified_file(path: str, lines: list[str]) -> bool:
     return long_chars >= _MINIFIED_FILE_LONG_SHARE * total
 
 
+# Composer installs packages as <vendor-dir>/<vendor>/<package>/...; a project may set the
+# vendor-dir to `lib` (FreshRSS: lib/phpmailer/phpmailer/src/, lib/simplepie/simplepie/src/).
+_COMPOSER_LIB_RE = re.compile(r"(?:^|/)lib/[^/]+/[^/]+/(?:src|compat|library|lib)/.+\.php$", re.IGNORECASE)
+
+
 def is_vendor_file(path: str) -> bool:
     """Return True if *path* is a third-party vendor or library file."""
     norm = path.replace("\\", "/")
     parts = norm.lower().split("/")
     if any(p in _VENDOR_SEGMENTS for p in parts):
+        return True
+    if _COMPOSER_LIB_RE.search(norm):
         return True
     return bool(_VENDOR_FILENAME_RE.search(norm) or _MINIFIED_RE.search(norm))
 
