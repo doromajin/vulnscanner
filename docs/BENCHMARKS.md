@@ -148,3 +148,7 @@ regex fallback shows through.
 ## Development and evaluation repositories
 
 `recall/real_world/splits.json` lists which real repositories were used to change rules (16 so far) and which are held back for a final measurement (none yet). The earlier "unseen" scans became development data as soon as a rule was changed because of them, so the 6.2% precision above is a development-set number, not an evaluation-set number. The next fresh clones go into `evaluation` and are scanned once.
+
+## Known-CVE repositories (2026-12-06)
+
+Four repositories checked out just before the fix of a published advisory (`recall/real_world/cve_ground_truth.json`): whoogle-search, OctoPrint, OHDSI WebAPI, OpenRefine. A finding counts when it lies in or within 6 lines of a changed hunk of the fix commit. Result: 2 detected (whoogle: unsafe deserialization; OpenRefine: JDBC URL built from input), 1 partial (OctoPrint: shell=True in events.py found, util/files.py not), 1 missed (WebAPI SQL injection). That is n=4 and says little about recall; it shows only that Python and Java real-world detections are not zero. These four are the first evaluation entries in `splits.json`. No rule was changed because of them: the misses are recorded here and fixed only after the whole set is measured.
