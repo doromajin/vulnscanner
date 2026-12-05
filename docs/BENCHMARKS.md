@@ -144,3 +144,7 @@ regex fallback shows through.
 1. Investigate the OWASP Java 100% result for benchmark-specific rules (see the overfitting checks in CLAUDE.md), and re-run `recall_check.py` and a real-OSS rescan alongside it.
 2. Make the `_31/_42` (copy-through-local) good flows decide CLEAN in the AST analyzer, which would remove the 30 remaining Juliet FPs.
 3. Add a one-command runner that regenerates this table.
+
+## Development and evaluation repositories
+
+`recall/real_world/splits.json` lists which real repositories were used to change rules (16 so far) and which are held back for a final measurement (none yet). The earlier "unseen" scans became development data as soon as a rule was changed because of them, so the 6.2% precision above is a development-set number, not an evaluation-set number. The next fresh clones go into `evaluation` and are scanned once.

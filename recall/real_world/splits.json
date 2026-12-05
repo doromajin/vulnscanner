@@ -1,0 +1,11 @@
+{
+  "_doc": "Which real-OSS repositories were used to develop rules (development) and which may be scanned once for a final number (evaluation). A repository moves from evaluation to development the moment a rule is changed because of what it showed. Never move it back.",
+  "development": [
+    "bludit", "Lychee", "kimai", "healthchecks",
+    "redmine", "gotify-server", "memos", "halo", "node-red",
+    "CTFd", "FreshRSS", "jpetstore-6", "openmrs-core",
+    "shopizer", "wiki", "netbox"
+  ],
+  "evaluation": [],
+  "rule": "Evaluation repositories are cloned fresh, scanned once, labelled, and the number is reported as-is. No rule is changed in response to them before the result is written down."
+}
