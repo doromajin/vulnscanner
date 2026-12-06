@@ -493,5 +493,19 @@
       ],
       "hit_repos": "4 strict + 2 generic of 9 Python"
     }
+  },
+  "fix_for_semgrep_only_2026-12-06": {
+    "doc": "Two repositories that only Semgrep hit were read and the rules changed after all measurement was written down. Both are development data now; the evaluation set is 18 repositories.",
+    "LLaMA-Factory": {
+      "cve": "CVE-2024-52803",
+      "cause": "`from subprocess import Popen` was not resolved to subprocess.Popen, so the shell=True check never ran",
+      "fix": "names imported from subprocess are resolved before the check (AST-CMD-002 now fires at runner.py:316)"
+    },
+    "conductor": {
+      "cve": "CVE-2025-26074",
+      "cause": "the script-engine rule needed request-tainted text; here the text arrives as a method parameter from stored definitions",
+      "fix": "new JAST-SCRIPT-002 (MEDIUM): a script engine evaluating non-literal text; it fires at ScriptEvaluator.java:54, within 6 lines of the fix hunk"
+    },
+    "new_findings_over_all_cloned_repos": "12: conductor 5 (JAST-SCRIPT-002), LLaMA-Factory 1, datasette 5 and healthchecks 1 (AST-CMD-002; operator-supplied or admin-defined commands, hardening class)"
   }
 }

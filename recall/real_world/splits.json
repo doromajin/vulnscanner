@@ -18,7 +18,8 @@
     "wiki",
     "netbox",
     "conductor@v3.21.12",
-    "OctoPrint@1.11.2"
+    "OctoPrint@1.11.2",
+    "LLaMA-Factory@v0.9.0"
   ],
   "evaluation": [
     "whoogle-search@v0.9.0",
@@ -28,7 +29,6 @@
     "jeecg-boot@v3.4.3",
     "motioneye@0.43.1b4",
     "dataease@v1.11.1",
-    "LLaMA-Factory@v0.9.0",
     "openhab-webui@4.2.0",
     "changedetection.io@parent-of-49bc982",
     "cookiecutter@parent-of-fdffddb",

@@ -1279,10 +1279,16 @@ class _VulnVisitor(ast.NodeVisitor):
         self._interproc_visited: set[tuple] = set()  # dedup: (func_name, tainted_param_indices)
         self._current_func_is_web_entry: bool = False  # exploitability filter
         self._current_func_node: ast.AST | None = None
+        self._subprocess_aliases: dict[str, str] = {}  # `from subprocess import Popen as P` -> {"P": "subprocess.Popen"}
 
     # ── scope tracking ─────────────────────────────────────────────────────────
 
     def visit_Module(self, node: ast.Module) -> None:
+        for _imp in ast.walk(node):
+            if isinstance(_imp, ast.ImportFrom) and _imp.module == "subprocess":
+                for _al in _imp.names:
+                    if f"subprocess.{_al.name}" in _SUBPROCESS_NAMES:
+                        self._subprocess_aliases[_al.asname or _al.name] = f"subprocess.{_al.name}"
         assigns = _collect_module_level_assignments(node)
         # Store in thread-local so _taint_of can use it as fallback inside functions.
         _cross_file_local.module_level_assignments = assigns
@@ -1570,6 +1576,7 @@ class _VulnVisitor(ast.NodeVisitor):
     def _check_command(self, node: ast.Call) -> None:
         full = _full_name(node.func)
         attr = _attr_name(node.func)
+        full = self._subprocess_aliases.get(full, full)
 
         # os.system / os.popen
         if full in ("os.system", "os.popen"):

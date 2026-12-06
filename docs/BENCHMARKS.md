@@ -180,3 +180,12 @@ Ten more repositories (five Python: changedetection.io, cookiecutter, nbgitpulle
 ### Strict reading of the hits (2026-12-06)
 
 Every hit of the 19 known-CVE repositories was read again against what the fix changed. Strict means a rule of the matching weakness class sits on the flawed line. Result: VulnScanner 7 of 19 (unchanged), Semgrep 5 of 19 (unchanged), Bandit 4 strict plus 2 generic of 9 Python repositories (the generic ones are B603/B607 on every subprocess call, which fits any command-injection fix and was dropped to a separate class). So the stricter reading changes only Bandit's number; the VulnScanner and Semgrep hits were all on the flawed line. VulnScanner misses 12 repositories; of them Semgrep hits LLaMA-Factory and conductor, and VulnScanner alone hits OpenRefine, jeecg-boot, apkleaks and ff4j. Ten repositories are missed by all three tools (WebAPI, dtale, changedetection.io, cookiecutter, nbgitpuller, binderhub, shiro, docker-commons-plugin, pf4j, git-server-plugin). Limits: one reader, the weakness class was taken from the advisory, and a hit on the right line does not show the tool found the whole attack path.
+
+### Fixes for the two repositories only Semgrep hit (2026-12-06)
+
+Measurement was complete and written down before any rule was touched. The two causes:
+
+- **LLaMA-Factory (CVE-2024-52803):** `from subprocess import Popen` was not resolved to `subprocess.Popen`, so the `shell=True` check never ran on `Popen(..., shell=True)`. Imported names (and `as` aliases) are now resolved; `AST-CMD-002` fires at `runner.py:316`.
+- **conductor (CVE-2025-26074):** the script-engine rule required request-tainted text. In the flawed code the script arrives as a method parameter from stored workflow definitions. A new `JAST-SCRIPT-002` (MEDIUM) reports a script engine evaluating non-literal text, without claiming reachability. It fires at `ScriptEvaluator.java:54`, within the six-line window of the fix hunk.
+
+Over every cloned repository the two changes add 12 findings: 5 `JAST-SCRIPT-002` in conductor, 1 in LLaMA-Factory, and 6 `AST-CMD-002` in datasette (5) and healthchecks (1), where the shell command is operator- or admin-defined (hardening class, not vulnerability). LLaMA-Factory moves from the evaluation set to development (conductor already was); 18 evaluation repositories remain. Tests: 2349 passed, recall_check 81/81, self-scan clean. The hit counts after this fix are not comparable with the earlier tool comparison, because rules were changed after seeing those two repositories.

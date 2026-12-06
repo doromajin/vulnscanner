@@ -1145,6 +1145,15 @@ _XXE_XBPROJECTOR_METHODS = frozenset({"projectXMLString", "projectInputStream", 
 # Script / template engines that evaluate their (first string) argument as code.
 _SCRIPT_ENGINE_TYPES = frozenset({"ScriptEngine", "GroovyShell", "GroovyClassLoader", "Invocable"})
 _SCRIPT_ENGINE_METHODS = frozenset({"eval", "evaluate", "parse", "parseClass"})
+
+
+def _is_literal_text(arg) -> bool:
+    """A string literal, or a concatenation made only of literals."""
+    if isinstance(arg, jt.Literal):
+        return True
+    if isinstance(arg, jt.BinaryOperation):
+        return _is_literal_text(arg.operandl) and _is_literal_text(arg.operandr)
+    return False
 _VELOCITY_EVAL_QUALIFIERS = frozenset({"Velocity", "VelocityEngine", "velocityEngine", "engine"})
 
 # Spring handler annotations: an unannotated String parameter of such a method is bound from the request.
@@ -6430,6 +6439,13 @@ class JavaASTAnalyzer(BaseAnalyzer):
                     _add(node, VulnType.SSTI, Severity.HIGH, "JAST-SCRIPT-001",
                          f"{_q}.{node.member}() evaluates user-controlled script/template text — "
                          "code injection; never evaluate request data, or run it in a sandbox with an allowlist")
+                elif _is_engine and _cands and not _is_literal_text(_cands[0]):
+                    # The script text arrives from a caller or a store (a method parameter, a field):
+                    # no request source here, but a script engine fed non-constant text is a code-execution
+                    # surface by design — report it without claiming reachability.
+                    _add(node, VulnType.SSTI, Severity.MEDIUM, "JAST-SCRIPT-002",
+                         f"{_q}.{node.member}() evaluates non-constant script text — code injection "
+                         "if any caller passes untrusted text; restrict the engine or allowlist the script")
             # new GroovyShell().evaluate(x) / new GroovyShell().parse(x): receiver is a ClassCreator
             for _, node in tree.filter(jt.ClassCreator):
                 if _type_name(node.type) not in ("GroovyShell", "ScriptEngineManager"):
