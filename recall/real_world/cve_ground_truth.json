@@ -441,5 +441,57 @@
       "semgrep_hit_repos": 0,
       "bandit_hit_repos_of_5_python": 3
     }
+  },
+  "strict_judgement_2026-12-06": {
+    "_doc": "Each hit was read again: STRICT = a rule of the matching weakness class sits on the flawed line (checked against what the fix changed); GENERIC = a class-wide warning on the right call (Bandit B603/B607 flag every subprocess call); NONE = no finding near the fix.",
+    "vulnscanner": {
+      "STRICT": [
+        "whoogle AST-DESER-001 (pickle.loads, fix switches to json)",
+        "OctoPrint AST-CMD-002 (shell=True in events.py)",
+        "OpenRefine JAST-JDBC-URL-001 (getConnection(dbURL))",
+        "jeecg-boot MYBATIS-001 (${fieldName} in SysUserMapper.xml)",
+        "openhab-webui JAST-PATH-001 (new File(folder, decoded request path))",
+        "apkleaks AST-CMD-001 (os.system with a formatted command)",
+        "ff4j JAST-REFLECT-001 (Class.forName sites the fix changes)"
+      ],
+      "NONE": [
+        "WebAPI",
+        "dtale",
+        "LLaMA-Factory",
+        "conductor",
+        "changedetection.io",
+        "cookiecutter",
+        "nbgitpuller",
+        "binderhub",
+        "shiro",
+        "docker-commons-plugin",
+        "pf4j",
+        "git-server-plugin"
+      ],
+      "hit_repos": "7 of 19"
+    },
+    "semgrep": {
+      "STRICT": [
+        "whoogle avoid-pickle",
+        "OctoPrint subprocess-shell-true",
+        "LLaMA-Factory subprocess-shell-true",
+        "conductor script-engine-injection",
+        "openhab httpservlet-path-traversal"
+      ],
+      "hit_repos": "5 of 19"
+    },
+    "bandit_python_9": {
+      "STRICT": [
+        "whoogle B301",
+        "OctoPrint B602",
+        "LLaMA-Factory B602",
+        "apkleaks B605"
+      ],
+      "GENERIC": [
+        "nbgitpuller B603/B607",
+        "binderhub B603"
+      ],
+      "hit_repos": "4 strict + 2 generic of 9 Python"
+    }
   }
 }
