@@ -1,19 +1,103 @@
 {
   "_doc": "Known-CVE repositories checked out at the version just before the fix, scanned once on 2026-12-06 with HEAD 61d98c5. Ground truth is the set of files and hunks changed by the fix commit; a finding counts as a hit when it lies inside or within 6 lines of a changed hunk of a non-test file. No rule was changed because of these results (measurement first, fixes after the whole set is measured).",
   "cases": [
-    {"repo": "whoogle-search", "checkout": "v0.9.0", "cve": "CVE-2024-53305", "lang": "python",
-     "fix_commit": "223f00c", "result": "DETECTED",
-     "finding": "AST-DESER-001 CRITICAL, app/models/config.py:261 and :265; the fix replaces pickle with json (4 removed lines mention pickle, 0 added)"},
-    {"repo": "OctoPrint", "checkout": "1.11.2", "cve": "CVE-2025-58180", "lang": "python",
-     "fix_commit": "c3a9409, be4201e", "result": "PARTIAL",
-     "finding": "events.py: AST-CMD-002 HIGH at :433 (shell=True), near the changed code; util/files.py: nothing in the changed hunks"},
-    {"repo": "WebAPI", "checkout": "v2.7.1", "cve": "CVE-2019-15563", "lang": "java",
-     "fix_commit": "d7b12b2", "result": "MISSED",
-     "finding": "no finding in FeatureExtractionService.java or QuoteUtils.java"},
-    {"repo": "OpenRefine", "checkout": "3.7.4", "cve": "CVE-2023-41886 / CVE-2023-41887", "lang": "java",
-     "fix_commit": "2de1439", "result": "DETECTED",
-     "finding": "JAST-JDBC-URL-001 HIGH at DriverManager.getConnection(dbURL, ...) in the MariaDB, MySQL and PgSQL connection managers, all inside changed hunks; SQLite and DatabaseConfiguration.java: nothing"}
+    {
+      "repo": "whoogle-search",
+      "checkout": "v0.9.0",
+      "cve": "CVE-2024-53305",
+      "lang": "python",
+      "fix_commit": "223f00c",
+      "result": "DETECTED",
+      "finding": "AST-DESER-001 CRITICAL, app/models/config.py:261 and :265; the fix replaces pickle with json (4 removed lines mention pickle, 0 added)"
+    },
+    {
+      "repo": "OctoPrint",
+      "checkout": "1.11.2",
+      "cve": "CVE-2025-58180",
+      "lang": "python",
+      "fix_commit": "c3a9409, be4201e",
+      "result": "PARTIAL",
+      "finding": "events.py: AST-CMD-002 HIGH at :433 (shell=True), near the changed code; util/files.py: nothing in the changed hunks"
+    },
+    {
+      "repo": "WebAPI",
+      "checkout": "v2.7.1",
+      "cve": "CVE-2019-15563",
+      "lang": "java",
+      "fix_commit": "d7b12b2",
+      "result": "MISSED",
+      "finding": "no finding in FeatureExtractionService.java or QuoteUtils.java"
+    },
+    {
+      "repo": "OpenRefine",
+      "checkout": "3.7.4",
+      "cve": "CVE-2023-41886 / CVE-2023-41887",
+      "lang": "java",
+      "fix_commit": "2de1439",
+      "result": "DETECTED",
+      "finding": "JAST-JDBC-URL-001 HIGH at DriverManager.getConnection(dbURL, ...) in the MariaDB, MySQL and PgSQL connection managers, all inside changed hunks; SQLite and DatabaseConfiguration.java: nothing"
+    },
+    {
+      "repo": "dtale",
+      "checkout": "v3.16.0",
+      "cve": "CVE-2025-0655",
+      "lang": "python",
+      "fix_commit": "1e26ed3",
+      "result": "MISSED",
+      "finding": "no finding in dtale/views.py hunks"
+    },
+    {
+      "repo": "jeecg-boot",
+      "checkout": "v3.4.3",
+      "cve": "CVE-2022-45206",
+      "lang": "java",
+      "fix_commit": "f18ced5",
+      "result": "MISSED",
+      "finding": "only JAST-LOG-001 in SqlInjectionUtil.java, unrelated to the fix"
+    },
+    {
+      "repo": "jeecg-boot",
+      "checkout": "v3.4.3",
+      "cve": "CVE-2022-45207",
+      "lang": "java",
+      "fix_commit": "8632a83, 958cf01",
+      "result": "DETECTED",
+      "finding": "MYBATIS-001 at SysUserMapper.xml:154 inside the changed hunk; SysDictMapper.java: nothing (counted as detected because one of two fix files has a hit)"
+    },
+    {
+      "repo": "motioneye",
+      "checkout": "0.43.1b4",
+      "cve": "CVE-2025-60787",
+      "lang": "python",
+      "fix_commit": null,
+      "result": "NO_GROUND_TRUTH",
+      "finding": "advisory lists no fix commit; 98 findings, not judged"
+    },
+    {
+      "repo": "dataease",
+      "checkout": "v1.11.1",
+      "cve": "CVE-2022-34114 / CVE-2022-34115",
+      "lang": "java",
+      "fix_commit": null,
+      "result": "NO_GROUND_TRUTH",
+      "finding": "advisory lists no fix commit; 359 findings, not judged"
+    }
   ],
-  "totals": {"detected": 2, "partial": 1, "missed": 1, "n": 4},
-  "findings_per_repo": {"whoogle-search": 87, "OctoPrint": 508, "WebAPI": 37, "OpenRefine": 114}
+  "totals": {
+    "detected": 3,
+    "partial": 1,
+    "missed": 3,
+    "no_ground_truth": 2,
+    "n_measurable": 7
+  },
+  "findings_per_repo": {
+    "whoogle-search": 87,
+    "OctoPrint": 508,
+    "WebAPI": 37,
+    "OpenRefine": 114,
+    "motioneye": 98,
+    "dtale": 79,
+    "jeecg-boot": 435,
+    "dataease": 359
+  }
 }
