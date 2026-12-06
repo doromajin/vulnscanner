@@ -16,18 +16,22 @@ body{background:var(--bg);color:var(--fg);font:15px/1.55 system-ui,-apple-system
 main{max-width:980px;margin:0 auto}
 h1{font-size:26px;line-height:1.25;margin:0 0 6px;text-wrap:balance}
 .lede{color:var(--fg2);margin:0 0 24px;max-width:65ch}
-.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:28px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:12px;margin-bottom:28px}
 .kpi{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:12px 14px;min-width:0}
 .kpi b{display:block;font-size:24px;font-variant-numeric:tabular-nums;line-height:1.2}
 .kpi span{color:var(--fg2);font-size:13px}
+.fn{margin:0 0 6px;padding-right:72px;font-size:12px;color:var(--muted)}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,430px),1fr));gap:16px}
 figure{margin:0;background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:14px 14px 10px;min-width:0;position:relative}
-figcaption{margin:0 0 4px;padding-right:128px}
+figcaption{margin:0 0 4px;padding-right:72px}
 .tg{position:absolute;top:10px;right:10px;font:inherit;font-size:12px;line-height:1;padding:6px 9px;border-radius:6px;border:1px solid var(--line);background:var(--surface);color:var(--fg2);cursor:pointer}
 .tg:hover{border-color:var(--muted)}
 .tg[aria-pressed="true"]{background:var(--s1);border-color:var(--s1);color:#fff}
 .tg:focus-visible{outline:2px solid var(--s1);outline-offset:2px}
-.tg.an-btn{top:44px}
+.tg.an-btn{top:10px}
+.bar{position:sticky;top:0;z-index:5;display:flex;justify-content:flex-end;align-items:center;gap:10px;padding:8px 0;margin:0 0 12px;background:var(--bg);border-bottom:1px solid var(--grid)}
+.bar span{color:var(--muted);font-size:12px}
+.bar .tg{position:static}
 .an{margin-top:10px;border-top:1px solid var(--grid);padding-top:10px;font-size:13px}
 .an[hidden]{display:none}
 .an h4{margin:0 0 6px;font-size:13px;color:var(--fg)}
@@ -68,14 +72,19 @@ th{color:var(--fg2);font-weight:600}
   <div class="kpi"><b>40,803</b><span>ソース行数（vulnscanner/）</span></div>
   <div class="kpi"><b>2,349</b><span>pytest 通過件数</span></div>
   <div class="kpi"><b>10</b><span>言語別 AST アナライザー</span></div>
+  <div class="kpi"><b>7 本 / 19 本</b><span>既知 CVE のあるリポジトリ 19 本のうち、欠陥の箇所を指摘できた本数。Semgrep は 5 本で、差は小さい</span></div>
+  <div class="kpi"><b>15%</b><span>実 OSS の適合率（盲検、区間 4〜42%）。Semgrep は 11%</span></div>
 </div>
 
+<div class="bar"><span id="gtgnote">全グラフの横軸を一括で切り替えます</span><button type="button" class="tg" id="gtg" aria-pressed="false">停止期間を除く</button></div>
 <div class="grid">
   <figure id="c1"><figcaption><strong>累積コミット数</strong><span>2 週間ごとの時点値</span></figcaption></figure>
   <figure id="c2"><figcaption><strong>コード量（行数）</strong><span>ソース（vulnscanner/）とテスト（tests/）</span></figcaption></figure>
+  <figure id="c4"><figcaption><strong>OWASP ベンチマークの Score</strong><span>TPR−FPR。Java と Python。Python は 7/22 の変更で退行し、12/3 に修正</span></figcaption>
+  <p class="fn">開発に使ったベンチマークの値です。実 OSS での適合率は上の数字（15%）で、これとは別物です。</p></figure>
+  <figure id="c5"><figcaption><strong>F1（Java のベンチマーク）</strong><span>SecuriBench (Java) と Juliet Java。Score とは指標が違うので別のグラフ</span></figcaption>
+  <p class="fn">これも開発用ベンチマーク。Juliet Java の 12/6 の下降（0.966 → 0.937）は、readLine の絞り込みで再現率が下がったためで、開示済みです。</p></figure>
   <figure id="c3"><figcaption><strong>AST アナライザー数</strong><span>analyzers/ast_*.py のファイル数</span></figcaption></figure>
-  <figure id="c4"><figcaption><strong>ベンチマーク精度</strong><span>OWASP Java は Score（TPR−FPR）、他は F1</span></figcaption></figure>
-  <figure id="c5"><figcaption><strong>OWASP Python の Score</strong><span>TPR−FPR。7/22 の変更で退行し、12/3 に修正</span></figcaption></figure>
 </div>
 
 <h2 style="font-size:18px;margin:28px 0 4px">転機と開発ペース</h2>
@@ -109,22 +118,20 @@ const CUT=GAPS.reduce((a,g)=>a+g.len,0);
 const cmap=d=>d-GAPS.reduce((a,g)=>a+Math.max(0,Math.min(d-g.s,g.len)),0);
 const inGap=d=>GAPS.some(g=>d>=g.s&&d<g.s+g.len);
 const CH={};
+let COMPACT=false;
+try{COMPACT=localStorage.getItem("growth.compact")==="1";}catch(e){}
+
 function months(){const o=[];for(let m=5;m<=11;m++){const d=new Date(Date.UTC(2026,m,1));o.push([ (d-T0)/864e5, (m+1)+"月" ]);}return o.filter(x=>x[0]>=0&&x[0]<=SPAN);}
 function chart(id,series,opt){
   CH[id]={series,opt};
   const el=document.getElementById(id);
-  const b=document.createElement("button");
-  b.type="button";b.className="tg";b.textContent="停止期間を除く";b.setAttribute("aria-pressed","false");
-  b.title="コミットが 14 日以上なかった期間を横軸から省きます";
-  b.addEventListener("click",()=>{const on=b.getAttribute("aria-pressed")!=="true";b.setAttribute("aria-pressed",on);draw(id,on);});
-  el.appendChild(b);
   const a=document.createElement("button");
   a.type="button";a.className="tg an-btn";a.textContent="分析";a.setAttribute("aria-pressed","false");a.setAttribute("aria-expanded","false");
   a.title="このグラフの平均・ペース・最大値などを表示します";
   a.addEventListener("click",()=>{const on=a.getAttribute("aria-pressed")!=="true";a.setAttribute("aria-pressed",on);a.setAttribute("aria-expanded",on);CH[id].open=on;renderAn(id);});
   el.appendChild(a);
   const pn=document.createElement("div");pn.className="an";pn.hidden=true;el.appendChild(pn);
-  draw(id,false);
+  draw(id,COMPACT);
 }
 function draw(id,compact){
   CH[id].compact=compact;
@@ -235,7 +242,7 @@ function analysis(id,compact){
   }
   const c=CH[id];
   return `<h4>測定値の推移</h4>`+seriesRows(c.series,v=>v.toFixed(3))+
-    `<p>測定回数が少ない系列の「最大の上昇」は、前回測定との差です。同じベンチマークで開発した値なので、実世界の精度ではありません。「最終測定」は 12-03 を基準にした経過日数です。</p>`;
+    `<p>測定回数が少ない系列の「最大の上昇」は、前回測定との差です。同じベンチマークで開発した値なので、実世界の精度ではありません。「最終測定」は 12-06 を基準にした経過日数です。</p>`;
 }
 function renderAn(id){
   const pn=document.getElementById(id).querySelector(".an"),c=CH[id];
@@ -250,10 +257,23 @@ chart("c3",[{name:"AST",c:"--s1",pts:P(4)}],{ymax:12,ticks:[0,2,4,6,8,10,12],ste
 const b=(s)=>dd(s);
 chart("c4",[
  {name:"OWASP Java",c:"--s3",dots:true,pts:[[b("2026-07-08"),0.587],[b("2026-07-09"),0.859],[b("2026-07-10"),0.943],[b("2026-12-03"),1.0]]},
- {name:"SecuriBench",c:"--s2",dots:true,pts:[[b("2026-07-24"),0.870],[b("2026-07-28"),0.902],[b("2026-10-29"),0.918],[b("2026-12-06"),0.918]]},
+ {name:"OWASP Python",c:"--s1",dots:true,pts:[[b("2026-07-10"),0.508],[b("2026-07-13"),0.973],[b("2026-07-16"),0.992],[b("2026-07-22"),0.873],[b("2026-12-03"),1.0]]}
+],{ymin:0.5,ymax:1.0,ticks:[0.5,0.6,0.7,0.8,0.9,1.0],tf:v=>v.toFixed(1),vf:v=>v.toFixed(3),label:"OWASP ベンチマークの Score の推移"});
+chart("c5",[
+ {name:"SecuriBench (Java)",c:"--s2",dots:true,pts:[[b("2026-07-24"),0.870],[b("2026-07-28"),0.902],[b("2026-10-29"),0.918],[b("2026-12-06"),0.918]]},
  {name:"Juliet Java",c:"--s1",dots:true,pts:[[b("2026-07-26"),0.595],[b("2026-07-27"),0.760],[b("2026-07-28"),0.752],[b("2026-10-23"),0.770],[b("2026-10-24"),0.817],[b("2026-10-25"),0.866],[b("2026-10-29"),0.966],[b("2026-12-06"),0.937]]}
-],{ymin:0.5,ymax:1.0,ticks:[0.5,0.6,0.7,0.8,0.9,1.0],tf:v=>v.toFixed(1),vf:v=>v.toFixed(3),label:"ベンチマーク精度の推移"});
-chart("c5",[{name:"OWASP Python",c:"--s1",dots:true,pts:[[b("2026-07-10"),0.508],[b("2026-07-13"),0.973],[b("2026-07-16"),0.992],[b("2026-07-22"),0.873],[b("2026-12-03"),1.0]]}],{ymin:0.5,ymax:1.0,ticks:[0.5,0.6,0.7,0.8,0.9,1.0],tf:v=>v.toFixed(1),vf:v=>v.toFixed(3),label:"OWASP Python の Score の推移"});
+],{ymin:0.5,ymax:1.0,ticks:[0.5,0.6,0.7,0.8,0.9,1.0],tf:v=>v.toFixed(1),vf:v=>v.toFixed(3),label:"F1（SecuriBench (Java) と Juliet Java）の推移"});
 document.getElementById("tbl").innerHTML="<tr><th>日付</th><th>コミット</th><th>ソース行</th><th>テスト行</th><th>AST</th></tr>"+
  H.map(r=>`<tr><td>${r[0]}</td><td>${fmt(r[1])}</td><td>${fmt(r[2])}</td><td>${fmt(r[3])}</td><td>${r[4]}</td></tr>`).join("");
+const gtg=document.getElementById("gtg");
+function setCompact(on){
+  COMPACT=on;
+  gtg.setAttribute("aria-pressed",on);
+  gtg.textContent=on?"全期間に戻す":"停止期間を除く";
+  gtg.title="コミットが 14 日以上なかった期間を、全グラフの横軸から省きます";
+  for(const id in CH)draw(id,on);
+  try{localStorage.setItem("growth.compact",on?"1":"0");}catch(e){}
+}
+gtg.addEventListener("click",()=>setCompact(!COMPACT));
+if(COMPACT)setCompact(true);
 </script>
