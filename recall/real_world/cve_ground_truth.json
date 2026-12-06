@@ -81,14 +81,41 @@
       "fix_commit": null,
       "result": "NO_GROUND_TRUTH",
       "finding": "advisory lists no fix commit; 359 findings, not judged"
+    },
+    {
+      "repo": "LLaMA-Factory",
+      "checkout": "v0.9.0",
+      "cve": "CVE-2024-52803",
+      "lang": "python",
+      "fix_commit": "from advisory",
+      "result": "MISSED",
+      "finding": "no VulnScanner finding in the fix hunk (runner.py); Semgrep subprocess-shell-true and Bandit B602 hit"
+    },
+    {
+      "repo": "conductor",
+      "checkout": "v3.21.12",
+      "cve": "CVE-2025-26074",
+      "lang": "java",
+      "fix_commit": "from advisory",
+      "result": "MISSED",
+      "finding": "no VulnScanner finding in the 9 fix hunks; Semgrep script-engine-injection hit"
+    },
+    {
+      "repo": "openhab-webui",
+      "checkout": "4.2.0",
+      "cve": "CVE-2024-42469",
+      "lang": "java",
+      "fix_commit": "from advisory",
+      "result": "DETECTED",
+      "finding": "JAST-PATH-001 in a fix hunk (plus JAST-LOG-001 noise); Semgrep httpservlet-path-traversal hit"
     }
   ],
   "totals": {
-    "detected": 3,
-    "partial": 1,
-    "missed": 3,
-    "no_ground_truth": 2,
-    "n_measurable": 7
+    "repos_measurable": 9,
+    "vulnscanner_hit_repos": 5,
+    "semgrep_hit_repos": 5,
+    "bandit_hit_repos_of_python_4": 3,
+    "note": "counted per repository; jeecg counts as a hit for VulnScanner because one of its two CVEs is hit"
   },
   "findings_per_repo": {
     "whoogle-search": 87,
@@ -172,6 +199,40 @@
       "semgrep": [
         79,
         "miss"
+      ]
+    },
+    "llamafactory": {
+      "vulnscanner": [
+        108,
+        "miss"
+      ],
+      "semgrep": [
+        2,
+        "hit (subprocess-shell-true)"
+      ],
+      "bandit": [
+        196,
+        "hit (B602)"
+      ]
+    },
+    "conductor": {
+      "vulnscanner": [
+        494,
+        "miss"
+      ],
+      "semgrep": [
+        15,
+        "hit (script-engine-injection)"
+      ]
+    },
+    "openhab": {
+      "vulnscanner": [
+        120,
+        "hit (JAST-PATH-001)"
+      ],
+      "semgrep": [
+        34,
+        "hit (httpservlet-path-traversal)"
       ]
     }
   }

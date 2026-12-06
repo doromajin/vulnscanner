@@ -26,7 +26,10 @@
     "dtale@v3.16.0",
     "jeecg-boot@v3.4.3",
     "motioneye@0.43.1b4",
-    "dataease@v1.11.1"
+    "dataease@v1.11.1",
+    "LLaMA-Factory@v0.9.0",
+    "conductor@v3.21.12",
+    "openhab-webui@4.2.0"
   ],
   "rule": "Evaluation repositories are cloned fresh, scanned once, labelled, and the number is reported as-is. No rule is changed in response to them before the result is written down."
 }
