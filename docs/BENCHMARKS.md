@@ -16,7 +16,7 @@ method-level scoring (finding inside `bad()` = TP, inside `good()` = FP).
 
 ## OWASP Benchmark (Java), regression suite
 
-**Use:** CI regression gate and a synthetic regression suite. **Not** accuracy evidence and not a KPI: the rules were tuned on it, the corpus is generated (its 1332 positives come from a small number of templates, so they are not independent samples and the "0 missed of 1332" bound is not an honest interval), and `trustbound` is excluded, so the population was cut by us.
+**Use:** a synthetic regression suite (run by hand, about 15 minutes; there is no Java gate in CI yet, only the Python one below). **Not** accuracy evidence and not a KPI: the rules were tuned on it, the corpus is generated (its 1332 positives come from a small number of templates, so they are not independent samples and the "0 missed of 1332" bound is not an honest interval), and `trustbound` is excluded, so the population was cut by us.
 
 - Corpus: OWASP Benchmark v1.2, placed at `owasp_benchmark/` (expects `expectedresults-1.2.csv`)
 - Run: `python owasp_score.py`
