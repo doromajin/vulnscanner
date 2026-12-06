@@ -248,5 +248,198 @@
       "llamafactory": 108,
       "openhab": 120
     }
+  },
+  "second_batch_2026-12-06": {
+    "_doc": "Ten more repositories, checked out at the parent of the fix commit, scanned once, no rule changes. Same hit rule as the first batch. A hit means a finding inside or near a changed hunk; it does not mean the finding describes the vulnerability.",
+    "cases": [
+      {
+        "repo": "dgtlmoon/changedetection.io",
+        "checkout": "parent of fix commit e0abf0b",
+        "cve": "CVE-2024-51998",
+        "lang": "python",
+        "fix_commit": "49bc982",
+        "vulnscanner": {
+          "findings": 144,
+          "hit_rules": []
+        },
+        "semgrep": {
+          "findings": 96,
+          "hit_rules": []
+        },
+        "bandit": {
+          "findings": 994,
+          "hit_rules": []
+        }
+      },
+      {
+        "repo": "cookiecutter/cookiecutter",
+        "checkout": "parent of fix commit 94036d0",
+        "cve": "CVE-2022-24065",
+        "lang": "python",
+        "fix_commit": "fdffddb",
+        "vulnscanner": {
+          "findings": 35,
+          "hit_rules": []
+        },
+        "semgrep": {
+          "findings": 0,
+          "hit_rules": []
+        },
+        "bandit": {
+          "findings": 420,
+          "hit_rules": []
+        }
+      },
+      {
+        "repo": "jupyterhub/nbgitpuller",
+        "checkout": "parent of fix commit 2cad614",
+        "cve": "CVE-2021-39160",
+        "lang": "python",
+        "fix_commit": "0769064",
+        "vulnscanner": {
+          "findings": 8,
+          "hit_rules": []
+        },
+        "semgrep": {
+          "findings": 2,
+          "hit_rules": []
+        },
+        "bandit": {
+          "findings": 78,
+          "hit_rules": [
+            "B603",
+            "B607"
+          ]
+        }
+      },
+      {
+        "repo": "jupyterhub/binderhub",
+        "checkout": "parent of fix commit 034430a",
+        "cve": "CVE-2021-39159",
+        "lang": "python",
+        "fix_commit": "195caac",
+        "vulnscanner": {
+          "findings": 54,
+          "hit_rules": []
+        },
+        "semgrep": {
+          "findings": 11,
+          "hit_rules": []
+        },
+        "bandit": {
+          "findings": 234,
+          "hit_rules": [
+            "B603"
+          ]
+        }
+      },
+      {
+        "repo": "dwisiswant0/apkleaks",
+        "checkout": "parent of fix commit 8577b7a",
+        "cve": "CVE-2021-21386",
+        "lang": "python",
+        "fix_commit": "a966e78",
+        "vulnscanner": {
+          "findings": 8,
+          "hit_rules": [
+            "AST-CMD-001",
+            "AST-PATH-003"
+          ]
+        },
+        "semgrep": {
+          "findings": 0,
+          "hit_rules": []
+        },
+        "bandit": {
+          "findings": 3,
+          "hit_rules": [
+            "B605"
+          ]
+        }
+      },
+      {
+        "repo": "apache/shiro",
+        "checkout": "parent of fix commit 2eac0dc",
+        "cve": "CVE-2023-34478",
+        "lang": "java",
+        "fix_commit": "c3ede3f",
+        "vulnscanner": {
+          "findings": 50,
+          "hit_rules": []
+        },
+        "semgrep": {
+          "findings": 22,
+          "hit_rules": []
+        }
+      },
+      {
+        "repo": "jenkinsci/docker-commons-plugin",
+        "checkout": "parent of fix commit 7078a70",
+        "cve": "CVE-2022-20617",
+        "lang": "java",
+        "fix_commit": "c069b79",
+        "vulnscanner": {
+          "findings": 5,
+          "hit_rules": []
+        },
+        "semgrep": {
+          "findings": 0,
+          "hit_rules": []
+        }
+      },
+      {
+        "repo": "pf4j/pf4j",
+        "checkout": "parent of fix commit c1c9c98",
+        "cve": "CVE-2023-40828",
+        "lang": "java",
+        "fix_commit": "8e0aa19",
+        "vulnscanner": {
+          "findings": 0,
+          "hit_rules": []
+        },
+        "semgrep": {
+          "findings": 0,
+          "hit_rules": []
+        }
+      },
+      {
+        "repo": "jenkinsci/git-server-plugin",
+        "checkout": "parent of fix commit 263f264",
+        "cve": "CVE-2024-23899",
+        "lang": "java",
+        "fix_commit": "068ac7c",
+        "vulnscanner": {
+          "findings": 0,
+          "hit_rules": []
+        },
+        "semgrep": {
+          "findings": 0,
+          "hit_rules": []
+        }
+      },
+      {
+        "repo": "ff4j/ff4j",
+        "checkout": "parent of fix commit 01672a1",
+        "cve": "CVE-2022-44262",
+        "lang": "java",
+        "fix_commit": "62d0314",
+        "vulnscanner": {
+          "findings": 114,
+          "hit_rules": [
+            "JAST-REFLECT-001"
+          ]
+        },
+        "semgrep": {
+          "findings": 20,
+          "hit_rules": []
+        }
+      }
+    ],
+    "totals": {
+      "n": 10,
+      "vulnscanner_hit_repos": 2,
+      "semgrep_hit_repos": 0,
+      "bandit_hit_repos_of_5_python": 3
+    }
   }
 }

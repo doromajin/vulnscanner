@@ -29,7 +29,17 @@
     "motioneye@0.43.1b4",
     "dataease@v1.11.1",
     "LLaMA-Factory@v0.9.0",
-    "openhab-webui@4.2.0"
+    "openhab-webui@4.2.0",
+    "changedetection.io@parent-of-49bc982",
+    "cookiecutter@parent-of-fdffddb",
+    "nbgitpuller@parent-of-0769064",
+    "binderhub@parent-of-195caac",
+    "apkleaks@parent-of-a966e78",
+    "shiro@parent-of-c3ede3f",
+    "docker-commons-plugin@parent-of-c069b79",
+    "pf4j@parent-of-8e0aa19",
+    "git-server-plugin@parent-of-068ac7c",
+    "ff4j@parent-of-62d0314"
   ],
   "rule": "Evaluation repositories are cloned fresh, scanned once, labelled, and the number is reported as-is. No rule is changed in response to them before the result is written down."
 }
