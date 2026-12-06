@@ -507,5 +507,31 @@
       "fix": "new JAST-SCRIPT-002 (MEDIUM): a script engine evaluating non-literal text; it fires at ScriptEvaluator.java:54, within 6 lines of the fix hunk"
     },
     "new_findings_over_all_cloned_repos": "12: conductor 5 (JAST-SCRIPT-002), LLaMA-Factory 1, datasette 5 and healthchecks 1 (AST-CMD-002; operator-supplied or admin-defined commands, hardening class)"
+  },
+  "evaluation_set_2026-12-06": {
+    "repos_judged": 16,
+    "strict_hits": 6,
+    "hit_repos": [
+      "whoogle",
+      "OpenRefine",
+      "jeecg-boot",
+      "openhab-webui",
+      "apkleaks",
+      "ff4j"
+    ],
+    "wilson_95": [
+      18.5,
+      61.4
+    ],
+    "excluded": "motioneye and dataease (no fix commit in the advisory)",
+    "all_with_fix_commit": {
+      "hits": 7,
+      "n": 19,
+      "wilson_95": [
+        19.1,
+        59.0
+      ]
+    },
+    "note": "recall-like share of known weaknesses found, measured before the LLaMA-Factory and conductor fixes; Semgrep ran on nine repositories only"
   }
 }

@@ -14,7 +14,9 @@ during development, so they overstate real-world accuracy. For real-world precis
 Score definitions: OWASP Benchmark Score = TPR - FPR. Juliet/SecuriBench use
 method-level scoring (finding inside `bad()` = TP, inside `good()` = FP).
 
-## OWASP Benchmark (Java)
+## OWASP Benchmark (Java), regression suite
+
+**Use:** CI regression gate and a synthetic regression suite. **Not** accuracy evidence and not a KPI: the rules were tuned on it, the corpus is generated (its 1332 positives come from a small number of templates, so they are not independent samples and the "0 missed of 1332" bound is not an honest interval), and `trustbound` is excluded, so the population was cut by us.
 
 - Corpus: OWASP Benchmark v1.2, placed at `owasp_benchmark/` (expects `expectedresults-1.2.csv`)
 - Run: `python owasp_score.py`
@@ -22,7 +24,9 @@ method-level scoring (finding inside `bad()` = TP, inside `good()` = FP).
 - Overfitting audit (2026-12-03): no OWASP-specific class/method names are hard-coded in `vulnscanner/`. The one benchmark-specific source, `getTheParameter` (SeparateClassRequest wrapper), is externalized in `custom_taint_sources.json` as required. The `readLine`/`getString` any-qualifier sources are broad and apply to every Java project, so they may raise real-world FPs; real-OSS impact is not yet measured.
 - **Caution:** a perfect score on a synthetic benchmark that the rules were developed against is not evidence of real-world accuracy, and it may indicate overfitting to the benchmark's structure. See "Real-OSS precision" below, and do not quote this number without that context.
 
-## OWASP Benchmark for Python
+## OWASP Benchmark for Python, regression suite
+
+Same use as the Java suite above: a regression gate, not accuracy evidence.
 
 - Corpus: placed at `benchmark_python/` (expects `expectedresults-0.1.csv`)
 - Run: `python benchmark_python_score.py [--verbose]`
@@ -147,7 +151,7 @@ regex fallback shows through.
 
 ## Development and evaluation repositories
 
-`recall/real_world/splits.json` lists which real repositories were used to change rules (16 so far) and which are held back for a final measurement (none yet). The earlier "unseen" scans became development data as soon as a rule was changed because of them, so the 6.2% precision above is a development-set number, not an evaluation-set number. The next fresh clones go into `evaluation` and are scanned once.
+`recall/real_world/splits.json` lists which real repositories were used to change rules (19 so far) and which are held back for a final measurement (18). The earlier "unseen" scans became development data as soon as a rule was changed because of them, so the 6.2% precision above is a development-set number, not an evaluation-set number. The next fresh clones go into `evaluation` and are scanned once.
 
 ## Known-CVE repositories (2026-12-06)
 
@@ -195,3 +199,8 @@ Over every cloned repository the two changes add 12 findings: 5 `JAST-SCRIPT-002
 A new draw (seed 20261207, 20 findings per tool) from the same nine known-CVE checkouts, using the code after 85b8cc8: VulnScanner HIGH/CRITICAL (365 findings, 428 before the fixes) and Semgrep ERROR/WARNING (253). Labelled from five lines of context before the tool and rule were looked at (`recall/real_world/cve_sample2_labels.json`). TP / (TP + FP + HARDENING), cannot-tell left out: VulnScanner 2/13 = 15% (95% CI 4-42%, 7 cannot-tell), Semgrep 2/18 = 11% (95% CI 3-33%, 2 cannot-tell). The first sample gave 7% and 11%. The intervals overlap each other and the first sample, so no improvement and no difference between the tools can be claimed. The real weaknesses found were a pickle load of request data (whoogle), a trust-all certificate manager (conductor) and two JDBC connections built from a user-supplied URL (OpenRefine) for VulnScanner.
 
 What the VulnScanner part shows: 5 of the 20 findings are `AUTH-002` on jeecg controllers (all cannot-tell from five lines, the framework filter that may guard them is not in view), and 3 are `JAST-SQL-001` in conductor on `execute(connection, CONSTANT, ...)` calls, which are false. These two rule types are the largest identifiable sources of unreliable findings, the same ones that were already listed as open. Nothing was changed after this sample. Limits as before: one reader, five lines of context, nine repositories of which three (conductor, OctoPrint, LLaMA-Factory) were influenced by earlier fixes.
+
+### Evaluation set only (2026-12-06)
+
+Counted over the 16 evaluation repositories that have a fix commit (18 entries, minus motioneye and dataease, whose advisories list no fix commit): VulnScanner has a strict hit in 6 (whoogle, OpenRefine, jeecg-boot, openhab-webui, apkleaks, ff4j), 6/16 = 37.5% (95% Wilson CI 18.5-61.4%). Over all 19 repositories with a fix commit it is 7/19 = 36.8% (19.1-59.0%); the seventh hit, OctoPrint, is development data. This is a share of known weaknesses found (recall-like), not a precision, and it was measured before the LLaMA-Factory and conductor fixes. Semgrep was run on nine of the repositories only, so no Semgrep figure is given for this set. For comparison the OWASP Java suite reports 0 missed of 1332; the two numbers describe the same detector on different populations, which is why the OWASP figure is kept out of the accuracy claims.
+
