@@ -1,0 +1,322 @@
+[
+ {
+  "tool": "sg",
+  "repo": "octoprint",
+  "file": "src/octoprint/server/api/printer_profiles.py",
+  "line": 28,
+  "rule": "insecure-hash-algorithm-sha1",
+  "verdict": "F"
+ },
+ {
+  "tool": "sg",
+  "repo": "jeecg",
+  "file": "jeecg-module-system/jeecg-system-biz/src/main/java/org/jeecg/modules/api/controller/SystemApiController.java",
+  "line": 450,
+  "rule": "unrestricted-request-mapping",
+  "verdict": "U"
+ },
+ {
+  "tool": "sg",
+  "repo": "jeecg",
+  "file": "jeecg-server-cloud/jeecg-visual/jeecg-cloud-xxljob/src/main/java/com/xxl/job/admin/controller/IndexController.java",
+  "line": 45,
+  "rule": "unrestricted-request-mapping",
+  "verdict": "F"
+ },
+ {
+  "tool": "vs",
+  "repo": "jeecg",
+  "file": "jeecg-module-system/jeecg-system-biz/src/main/java/org/jeecg/modules/message/controller/SysMessageController.java",
+  "line": 93,
+  "rule": "AUTH-002",
+  "verdict": "U"
+ },
+ {
+  "tool": "vs",
+  "repo": "openrefine",
+  "file": "extensions/database/src/com/google/refine/extension/database/pgsql/PgSQLConnectionManager.java",
+  "line": 140,
+  "rule": "JAST-JDBC-URL-001",
+  "verdict": "T"
+ },
+ {
+  "tool": "vs",
+  "repo": "openrefine",
+  "file": "main/src/com/google/refine/commands/lang/LoadLanguageCommand.java",
+  "line": 152,
+  "rule": "JAST-PATH-001",
+  "verdict": "U"
+ },
+ {
+  "tool": "sg",
+  "repo": "octoprint",
+  "file": "src/octoprint/server/api/settings.py",
+  "line": 75,
+  "rule": "insecure-hash-algorithm-sha1",
+  "verdict": "F"
+ },
+ {
+  "tool": "vs",
+  "repo": "openrefine",
+  "file": "extensions/database/src/com/google/refine/extension/database/mariadb/MariaDBConnectionManager.java",
+  "line": 138,
+  "rule": "JAST-JDBC-URL-001",
+  "verdict": "T"
+ },
+ {
+  "tool": "sg",
+  "repo": "octoprint",
+  "file": "src/octoprint/server/views.py",
+  "line": 311,
+  "rule": "unescaped-template-extension",
+  "verdict": "F"
+ },
+ {
+  "tool": "sg",
+  "repo": "openhab",
+  "file": "bundles/org.openhab.ui.habpanel/web/app/widgets/selection/selection.tpl.html",
+  "line": 10,
+  "rule": "var-in-script-tag",
+  "verdict": "F"
+ },
+ {
+  "tool": "sg",
+  "repo": "dtale",
+  "file": "dtale/global_state.py",
+  "line": 788,
+  "rule": "avoid-shelve",
+  "verdict": "H"
+ },
+ {
+  "tool": "sg",
+  "repo": "dtale",
+  "file": "dtale/templates/dtale/html_export.html",
+  "line": 13,
+  "rule": "template-unescaped-with-safe",
+  "verdict": "F"
+ },
+ {
+  "tool": "vs",
+  "repo": "conductor",
+  "file": "postgres-persistence/src/main/java/com/netflix/conductor/postgres/dao/PostgresExecutionDAO.java",
+  "line": 664,
+  "rule": "JAST-SQL-001",
+  "verdict": "F"
+ },
+ {
+  "tool": "vs",
+  "repo": "jeecg",
+  "file": "jeecg-module-system/jeecg-system-biz/src/main/java/org/jeecg/modules/system/controller/SysDictItemController.java",
+  "line": 124,
+  "rule": "AUTH-002",
+  "verdict": "U"
+ },
+ {
+  "tool": "sg",
+  "repo": "jeecg",
+  "file": "jeecg-module-system/jeecg-system-biz/src/main/java/org/jeecg/modules/system/controller/SysRoleIndexController.java",
+  "line": 140,
+  "rule": "unrestricted-request-mapping",
+  "verdict": "F"
+ },
+ {
+  "tool": "vs",
+  "repo": "conductor",
+  "file": "rest/src/main/java/com/netflix/conductor/rest/controllers/WorkflowBulkResource.java",
+  "line": 138,
+  "rule": "AUTH-002",
+  "verdict": "H"
+ },
+ {
+  "tool": "sg",
+  "repo": "jeecg",
+  "file": "jeecg-server-cloud/jeecg-visual/jeecg-cloud-xxljob/src/main/java/com/xxl/job/admin/controller/IndexController.java",
+  "line": 52,
+  "rule": "unrestricted-request-mapping",
+  "verdict": "F"
+ },
+ {
+  "tool": "vs",
+  "repo": "conductor",
+  "file": "rest/src/main/java/com/netflix/conductor/rest/controllers/WorkflowResource.java",
+  "line": 212,
+  "rule": "AUTH-002",
+  "verdict": "H"
+ },
+ {
+  "tool": "vs",
+  "repo": "openhab",
+  "file": "bundles/org.openhab.ui.cometvisu/src/main/java/org/openhab/ui/cometvisu/internal/servlet/CometVisuServlet.java",
+  "line": 392,
+  "rule": "JAST-XSS-001",
+  "verdict": "U"
+ },
+ {
+  "tool": "sg",
+  "repo": "octoprint",
+  "file": "src/octoprint/server/views.py",
+  "line": 1771,
+  "rule": "insecure-hash-algorithm-sha1",
+  "verdict": "F"
+ },
+ {
+  "tool": "sg",
+  "repo": "whoogle",
+  "file": "app/models/config.py",
+  "line": 265,
+  "rule": "avoid-pickle",
+  "verdict": "T"
+ },
+ {
+  "tool": "vs",
+  "repo": "conductor",
+  "file": "postgres-persistence/src/main/java/com/netflix/conductor/postgres/dao/PostgresExecutionDAO.java",
+  "line": 776,
+  "rule": "JAST-SQL-001",
+  "verdict": "F"
+ },
+ {
+  "tool": "sg",
+  "repo": "openrefine",
+  "file": "main/src/com/google/refine/util/CookiesUtilities.java",
+  "line": 66,
+  "rule": "cookie-missing-httponly",
+  "verdict": "H"
+ },
+ {
+  "tool": "sg",
+  "repo": "octoprint",
+  "file": "src/octoprint/server/api/files.py",
+  "line": 109,
+  "rule": "insecure-hash-algorithm-sha1",
+  "verdict": "F"
+ },
+ {
+  "tool": "sg",
+  "repo": "dtale",
+  "file": "frontend/static/dtale/GridCell.tsx",
+  "line": 189,
+  "rule": "react-dangerouslysetinnerhtml",
+  "verdict": "H"
+ },
+ {
+  "tool": "sg",
+  "repo": "jeecg",
+  "file": "jeecg-server-cloud/jeecg-visual/jeecg-cloud-xxljob/src/main/java/com/xxl/job/admin/controller/JobGroupController.java",
+  "line": 36,
+  "rule": "unrestricted-request-mapping",
+  "verdict": "F"
+ },
+ {
+  "tool": "sg",
+  "repo": "openhab",
+  "file": "bundles/org.openhab.ui.cometvisu/src/main/java/org/openhab/ui/cometvisu/internal/backend/rest/FsResource.java",
+  "line": 136,
+  "rule": "httpservlet-path-traversal",
+  "verdict": "U"
+ },
+ {
+  "tool": "vs",
+  "repo": "openrefine",
+  "file": "extensions/database/src/com/google/refine/extension/database/cmd/ExecuteQueryCommand.java",
+  "line": 80,
+  "rule": "JAST-SQL-001",
+  "verdict": "H"
+ },
+ {
+  "tool": "vs",
+  "repo": "jeecg",
+  "file": "jeecg-module-system/jeecg-system-biz/src/main/java/org/jeecg/modules/system/controller/SysDictController.java",
+  "line": 323,
+  "rule": "JAST-DESER-003",
+  "verdict": "H"
+ },
+ {
+  "tool": "vs",
+  "repo": "openrefine",
+  "file": "main/src/com/google/refine/util/HttpClient.java",
+  "line": 223,
+  "rule": "JAST-SSRF-001",
+  "verdict": "H"
+ },
+ {
+  "tool": "sg",
+  "repo": "conductor",
+  "file": "conductor-clients/java/conductor-java-sdk/conductor-client/src/main/java/com/netflix/conductor/client/http/ConductorClient.java",
+  "line": 380,
+  "rule": "insecure-trust-manager",
+  "verdict": "T"
+ },
+ {
+  "tool": "vs",
+  "repo": "whoogle",
+  "file": "requirements.txt",
+  "line": 5,
+  "rule": "DEP-001",
+  "verdict": "F"
+ },
+ {
+  "tool": "sg",
+  "repo": "jeecg",
+  "file": "jeecg-module-system/jeecg-system-biz/src/main/java/org/jeecg/modules/system/controller/ThirdLoginController.java",
+  "line": 76,
+  "rule": "unrestricted-request-mapping",
+  "verdict": "F"
+ },
+ {
+  "tool": "vs",
+  "repo": "jeecg",
+  "file": "jeecg-module-system/jeecg-system-biz/src/main/java/org/jeecg/modules/system/controller/SysFillRuleController.java",
+  "line": 125,
+  "rule": "AUTH-002",
+  "verdict": "U"
+ },
+ {
+  "tool": "vs",
+  "repo": "openrefine",
+  "file": "main/src/com/google/refine/commands/lang/LoadLanguageCommand.java",
+  "line": 156,
+  "rule": "JAST-PATH-001",
+  "verdict": "U"
+ },
+ {
+  "tool": "vs",
+  "repo": "openrefine",
+  "file": "main/src/com/google/refine/commands/recon/GuessTypesOfColumnCommand.java",
+  "line": 232,
+  "rule": "JAST-SQL-001",
+  "verdict": "H"
+ },
+ {
+  "tool": "vs",
+  "repo": "conductor",
+  "file": "rest/src/main/java/com/netflix/conductor/rest/controllers/TaskResource.java",
+  "line": 109,
+  "rule": "AUTH-002",
+  "verdict": "H"
+ },
+ {
+  "tool": "vs",
+  "repo": "conductor",
+  "file": "core/src/main/java/com/netflix/conductor/core/execution/WorkflowExecutorOps.java",
+  "line": 1801,
+  "rule": "JAST-SQL-001",
+  "verdict": "F"
+ },
+ {
+  "tool": "vs",
+  "repo": "jeecg",
+  "file": "jeecg-module-system/jeecg-system-biz/src/main/java/org/jeecg/modules/system/controller/SysDepartPermissionController.java",
+  "line": 121,
+  "rule": "AUTH-002",
+  "verdict": "U"
+ },
+ {
+  "tool": "sg",
+  "repo": "whoogle",
+  "file": "app/templates/index.html",
+  "line": 224,
+  "rule": "unquoted-attribute-var",
+  "verdict": "F"
+ }
+]
