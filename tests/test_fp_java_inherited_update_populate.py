@@ -66,3 +66,27 @@ def test_unique_method_name_still_propagates():
     }
     ctx = build_java_cross_file_context(files)
     assert ("Caller", "run") in ctx.sink_registry
+
+
+def test_json_parameter_method_is_not_a_jsonp_sink():
+    src = """
+public class Dao {
+    public void run(HttpServletRequest request, Query q) {
+        String id = request.getParameter("id");
+        q.addJsonParameter(id);
+    }
+}
+"""
+    assert [f for f in _scan(src) if f.rule_id == "JAST-JSONP-001"] == []
+
+
+def test_jsonp_callback_name_is_still_a_sink():
+    src = """
+public class Ctl {
+    public Object run(HttpServletRequest request) {
+        String cb = request.getParameter("callback");
+        return new MappingJacksonValue(x).setJsonpFunction(cb);
+    }
+}
+"""
+    assert [f for f in _scan(src) if f.rule_id == "JAST-JSONP-001"]

@@ -351,7 +351,7 @@ def build_java_cross_file_context(all_contents: dict[str, str]) -> JavaCrossFile
             for _, mi in mnode.filter(jt.MethodInvocation):
                 if mi.member not in _JDBC_EXEC_METHODS:
                     continue
-                if any(_is_tainted(a, tl) for a in (mi.arguments or [])):
+                if any(_is_tainted(a, tl) for a in (mi.arguments or []) if not _is_bound_arg(a)):
                     for pn, pidx in pbyn.items():
                         if pn in tl:
                             result.setdefault(pidx, (
@@ -518,6 +518,8 @@ def build_java_cross_file_context(all_contents: dict[str, str]) -> JavaCrossFile
             for q, mi_member, mi_args in data["mi"]:
                 if mi_member not in _sr_by_mn:
                     continue
+                if mi_member in _SQL_EXEC_METHODS and not (q and q[0].isupper()):
+                    continue  # execute/query/update: a generic API name, the call site is not identified by name alone
                 if (not (q and q[0].isupper())
                         and mi_member not in _direct_sink_names
                         and _defining_classes.get(mi_member, 0) > _NAME_ONLY_MAX_CLASSES):
@@ -1028,6 +1030,17 @@ def _receiver_may_be_jdbc(qualifier: str, declared: dict) -> bool:
 # A method name registered as a sink in more than this many classes is a framework-wide interface
 # method; resolving a call to it by name alone would snowball across unrelated classes.
 _NAME_ONLY_MAX_CLASSES = 8
+
+def _is_bound_arg(arg) -> bool:
+    """An argument of execute() that carries values, not SQL text: a lambda that binds parameters
+    (execute(conn, SQL, q -> q.addParameter(id))) or a prepared statement's bind(...) result."""
+    if isinstance(arg, jt.LambdaExpression):
+        return True
+    return isinstance(arg, jt.MethodInvocation) and arg.member in ("bind", "bindValues") and bool(arg.qualifier)
+
+
+# "jsonp" as a name part (setJsonpFunction, jsonpCallback), not the letters inside addJsonParameter
+_JSONP_METHOD_RE = re.compile(r"[Jj]sonp(?![a-z])")
 
 _JDBC_SUPERCLASS_RE = re.compile(r"jdbc|template", re.I)
 
@@ -4960,9 +4973,11 @@ class JavaASTAnalyzer(BaseAnalyzer):
                 if node.member == "execute" and "ExpressRunner" in _decl_types.get(q, ()):
                     continue  # QLExpress expression evaluation, reported by _java_web_sinks_ae
                 if node.member in _JDBC_EXEC_METHODS:
+                    if not q and node.member in _own_method_names:
+                        continue  # unqualified call to a helper this file defines itself (execute(conn, SQL, ...))
                     # Case 1: any tainted arg  (executeQuery(sql), prepareStatement(sql), addBatch(sql))
                     _et = _eff_tainted(node)
-                    flagged = any(_is_tainted(a, _et) for a in (node.arguments or []))
+                    flagged = any(_is_tainted(a, _et) for a in (node.arguments or []) if not _is_bound_arg(a))
                     # Case 2: tainted qualifier/statement object
                     # e.g. stmt = conn.prepareCall(taintedSql); stmt.executeQuery()
                     # Skip for no-arg execute(): always PreparedStatement.execute() — the SQL
@@ -5176,7 +5191,7 @@ class JavaASTAnalyzer(BaseAnalyzer):
                                 "(CRLF) injection / response splitting (CWE-113); encode the value or "
                                 "reject CR/LF", line)
                 if _g_jsonp and args:
-                    if m == "setJsonpFunction" or "jsonp" in m.lower():
+                    if m == "setJsonpFunction" or _JSONP_METHOD_RE.search(m):
                         if _is_tainted(args[0], et):
                             _r3_add(node, VulnType.XSS, Severity.HIGH, "JAST-JSONP-001",
                                     f"{m}() uses a request-supplied callback as the JSONP function name — "

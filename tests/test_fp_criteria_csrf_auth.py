@@ -80,3 +80,24 @@ def test_session_token_check_hook_is_recognised_only_when_it_compares_a_token():
     assert r.search('if session["nonce"] != request.form.get("nonce"):')
     assert r.search('if session["nonce"] != request.headers.get("CSRF-Token"):')
     assert not r.search('if session["user"] != request.form.get("u"):')
+
+
+def test_flask_principal_permission_require_decorator_is_auth():
+    from vulnscanner.analyzers.missing_auth import MissingAuthAnalyzer
+    src = (
+        "@api.route('/profiles/<id>', methods=['DELETE'])\n"
+        "@Permissions.SETTINGS.require(403)\n"
+        "def profiles_delete(id):\n"
+        "    return delete(id)\n"
+    )
+    assert [f for f in MissingAuthAnalyzer().analyze("api.py", src) if f.rule_id == "AUTH-001"] == []
+
+
+def test_unprotected_state_changing_route_is_still_reported():
+    from vulnscanner.analyzers.missing_auth import MissingAuthAnalyzer
+    src = (
+        "@api.route('/profiles/<id>', methods=['DELETE'])\n"
+        "def profiles_delete(id):\n"
+        "    return delete(id)\n"
+    )
+    assert [f for f in MissingAuthAnalyzer().analyze("api.py", src) if f.rule_id == "AUTH-001"]

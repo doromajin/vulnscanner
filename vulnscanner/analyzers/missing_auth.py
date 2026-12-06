@@ -83,6 +83,7 @@ _PY_AUTH_DEC_RE = re.compile(
     r'|has_permission'
     r'|requires_permission'
     r'|fresh_login_required'
+    r'|[\w.]+\.require\s*\('  # Flask-Principal: @admin_permission.require(http_exception=403)
     r'|\w*(?:authed|admins?|staff|users?|members?|logged_in)_only'
     r')',
     re.IGNORECASE,
