@@ -22,7 +22,24 @@ h1{font-size:26px;line-height:1.25;margin:0 0 6px;text-wrap:balance}
 .kpi span{color:var(--fg2);font-size:13px}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,430px),1fr));gap:16px}
 figure{margin:0;background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:14px 14px 10px;min-width:0;position:relative}
-figcaption{margin:0 0 4px}
+figcaption{margin:0 0 4px;padding-right:128px}
+.tg{position:absolute;top:10px;right:10px;font:inherit;font-size:12px;line-height:1;padding:6px 9px;border-radius:6px;border:1px solid var(--line);background:var(--surface);color:var(--fg2);cursor:pointer}
+.tg:hover{border-color:var(--muted)}
+.tg[aria-pressed="true"]{background:var(--s1);border-color:var(--s1);color:#fff}
+.tg:focus-visible{outline:2px solid var(--s1);outline-offset:2px}
+.tg.an-btn{top:44px}
+.an{margin-top:10px;border-top:1px solid var(--grid);padding-top:10px;font-size:13px}
+.an[hidden]{display:none}
+.an h4{margin:0 0 6px;font-size:13px;color:var(--fg)}
+.an dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px 14px;margin:0}
+.an dl div{min-width:0}
+.an dt{color:var(--fg2);font-size:12px}
+.an dd{margin:0;font-size:15px;font-weight:600;font-variant-numeric:tabular-nums}
+.an dd small{display:block;font-weight:400;color:var(--fg2);font-size:11.5px}
+.an table{min-width:0;width:100%;margin-top:8px}
+.an th,.an td{padding:4px 8px;white-space:nowrap}
+.an td:first-child,.an th:first-child{white-space:normal}
+.an p{margin:8px 0 0;color:var(--fg2);font-size:12px}
 figcaption strong{display:block;font-size:15px}
 figcaption span{color:var(--fg2);font-size:13px}
 svg{display:block;width:100%;height:auto;overflow:visible}
@@ -44,12 +61,12 @@ th{color:var(--fg2);font-weight:600}
 
 <main>
 <h1>VulnScanner の成長推移</h1>
-<p class="lede">最初のコミット（2026-06-17）から 2026-12-03 まで、約 5.5 か月の歩みです。コード量・テスト・対応言語・精度ベンチマークを並べました。</p>
+<p class="lede">最初のコミット（2026-06-17）から 2026-12-06 まで、約 5.5 か月の歩みです。コード量・テスト・対応言語・精度ベンチマークを並べました。</p>
 
 <div class="kpis">
-  <div class="kpi"><b>455</b><span>コミット</span></div>
-  <div class="kpi"><b>40,577</b><span>ソース行数（vulnscanner/）</span></div>
-  <div class="kpi"><b>2,313</b><span>pytest 通過件数</span></div>
+  <div class="kpi"><b>479</b><span>コミット</span></div>
+  <div class="kpi"><b>40,803</b><span>ソース行数（vulnscanner/）</span></div>
+  <div class="kpi"><b>2,349</b><span>pytest 通過件数</span></div>
   <div class="kpi"><b>10</b><span>言語別 AST アナライザー</span></div>
 </div>
 
@@ -65,7 +82,7 @@ th{color:var(--fg2);font-weight:600}
 <p class="lede" style="margin-bottom:10px">番号は累積コミット数のグラフ上の印と対応します。表の数値はすべてコミット数（件）で、ファイル数や行数ではありません。その日の前 14 日間と後 14 日間を比べています。</p>
 <div class="tw"><table id="ms"></table></div>
 
-<p class="note"><b>読み方の注意。</b>精度の初期値はコミットメッセージに残っていたものです（OWASP Java 0.587、0.859、OWASP Python 0.508）。OWASP Java 0.587 と Juliet Java 0.595 は「作業前」の値で正確な日付がないため、作業開始の前日に置いています。異なる範囲の測定（7/15 の「11 カテゴリ全体 +0.905」など）は混ぜると誤解を招くので、載せていません。8 月中旬〜10 月下旬はほぼコミットがなく、横ばいに見えます。精度は同じベンチマークで開発してきた値なので、実世界の精度とは別物です。実 OSS で手動ラベルした適合率は 11/17 時点で厳密 27.7% でした。OWASP Java が 1.000 になった件は、コード上の過学習チェックでは問題が見つかっていません（実 OSS での FP 確認は 3 本のみ）。OWASP Python は 7/22 の変更で 0.873 に落ち、12/3 に原因を特定して修正しました。この日は Java の deserialization の重大度判定も修正しています。</p>
+<p class="note"><b>読み方の注意。</b>精度の初期値はコミットメッセージに残っていたものです（OWASP Java 0.587、0.859、OWASP Python 0.508）。OWASP Java 0.587 と Juliet Java 0.595 は「作業前」の値で正確な日付がないため、作業開始の前日に置いています。異なる範囲の測定（7/15 の「11 カテゴリ全体 +0.905」など）は混ぜると誤解を招くので、載せていません。8 月中旬〜10 月下旬はほぼコミットがなく、横ばいに見えます。精度は同じベンチマークで開発してきた値なので、実世界の精度とは別物です。実 OSS で手動ラベルした適合率は 11/17 時点で厳密 27.7% でした。OWASP Java が 1.000 になった件は、コード上の過学習チェックでは問題が見つかっていません（実 OSS での FP 確認は 3 本のみ）。OWASP Python は 7/22 の変更で 0.873 に落ち、12/3 に原因を特定して修正しました。この日は Java の deserialization の重大度判定も修正しています。12/6 には既知 CVE のあるリポジトリ（19 本）で Semgrep・Bandit と比較し、盲検サンプルで適合率を測りました（適合率は VulnScanner 15%・Semgrep 11% で、区間が重なり差は言えません）。Juliet Java の 12/6 の点（0.937）は、readLine の絞り込みで再現率が下がった後の値です。</p>
 
 <details><summary>数値の表を見る</summary>
 <div class="tw"><table id="tbl"></table></div></details>
@@ -75,26 +92,53 @@ th{color:var(--fg2);font-weight:600}
 const H=[[ "2026-06-17",2,1307,320,1],["2026-07-01",27,4487,2223,1],["2026-07-15",99,10518,2692,3],["2026-07-29",204,19507,6765,6],
 ["2026-08-12",243,25434,8946,10],["2026-08-26",243,25434,8946,10],["2026-09-09",243,25434,8946,10],["2026-09-23",243,25434,8946,10],
 ["2026-10-07",243,25434,8946,10],["2026-10-21",245,25547,9097,10],["2026-11-04",282,31296,11749,10],["2026-11-18",319,33084,14049,10],
-["2026-12-02",443,40497,20166,10],["2026-12-03",455,40577,20315,10]];
-const T0=Date.parse("2026-06-17"),T1=Date.parse("2026-12-03");
+["2026-12-02",443,40497,20166,10],["2026-12-06",479,40803,20695,10]];
+const T0=Date.parse("2026-06-17"),T1=Date.parse("2026-12-06");
 const dd=s=>(Date.parse(s)-T0)/864e5, SPAN=(T1-T0)/864e5;
 const cssv=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 const W=460,Hh=240,M={l:44,r:92,t:16,b:26};
-const DAILY=[["2026-06-17",2],["2026-06-24",10],["2026-06-26",6],["2026-06-27",6],["2026-06-28",3],["2026-07-03",1],["2026-07-04",1],["2026-07-05",2],["2026-07-06",2],["2026-07-08",22],["2026-07-09",2],["2026-07-10",1],["2026-07-13",2],["2026-07-14",26],["2026-07-15",13],["2026-07-16",6],["2026-07-17",2],["2026-07-18",19],["2026-07-19",16],["2026-07-20",6],["2026-07-21",13],["2026-07-22",4],["2026-07-23",14],["2026-07-24",8],["2026-07-25",3],["2026-07-26",1],["2026-07-27",10],["2026-07-28",3],["2026-07-30",2],["2026-07-31",12],["2026-08-01",12],["2026-08-02",6],["2026-08-03",3],["2026-08-04",1],["2026-08-05",3],["2026-10-08",1],["2026-10-12",1],["2026-10-22",3],["2026-10-23",1],["2026-10-24",3],["2026-10-25",1],["2026-10-26",4],["2026-10-27",1],["2026-10-28",7],["2026-10-29",16],["2026-10-30",1],["2026-11-05",6],["2026-11-09",9],["2026-11-12",1],["2026-11-16",16],["2026-11-17",1],["2026-11-18",4],["2026-11-19",13],["2026-11-22",20],["2026-11-23",8],["2026-11-24",3],["2026-11-25",16],["2026-11-26",45],["2026-11-29",14],["2026-11-30",5],["2026-12-03",12]];
-const MS=[["2026-06-26","ファイル解析の並列化"],["2026-07-08","Python AST の精度改善と夜間改善ループの整備"],["2026-07-15","手続き間（interprocedural）taint 解析"],["2026-07-18","クロスファイル taint 解析"],["2026-07-20","JS・Go・Ruby の AST 解析を追加"],["2026-07-31","C・C#・Rust を追加（AST 10 本）、Juliet C/C++ へ"],["2026-10-22","約 2 か月半の停止後に再開（ファザー・Ruby/PHP クロスファイル）"],["2026-11-26","再現率キャンペーン（1 日 45 コミット）"],["2026-12-03","評価を受けた見直し：README と実装の同期、OWASP Python の退行修正と CI の退行ゲート、Java のメモリ見積もりを実測に合わせる"]];
+const DAILY=[["2026-06-17",2],["2026-06-24",10],["2026-06-26",6],["2026-06-27",6],["2026-06-28",3],["2026-07-03",1],["2026-07-04",1],["2026-07-05",2],["2026-07-06",2],["2026-07-08",22],["2026-07-09",2],["2026-07-10",1],["2026-07-13",2],["2026-07-14",26],["2026-07-15",13],["2026-07-16",6],["2026-07-17",2],["2026-07-18",19],["2026-07-19",16],["2026-07-20",6],["2026-07-21",13],["2026-07-22",4],["2026-07-23",14],["2026-07-24",8],["2026-07-25",3],["2026-07-26",1],["2026-07-27",10],["2026-07-28",3],["2026-07-30",2],["2026-07-31",12],["2026-08-01",12],["2026-08-02",6],["2026-08-03",3],["2026-08-04",1],["2026-08-05",3],["2026-10-08",1],["2026-10-12",1],["2026-10-22",3],["2026-10-23",1],["2026-10-24",3],["2026-10-25",1],["2026-10-26",4],["2026-10-27",1],["2026-10-28",7],["2026-10-29",16],["2026-10-30",1],["2026-11-05",6],["2026-11-09",9],["2026-11-12",1],["2026-11-16",16],["2026-11-17",1],["2026-11-18",4],["2026-11-19",13],["2026-11-22",20],["2026-11-23",8],["2026-11-24",3],["2026-11-25",16],["2026-11-26",45],["2026-11-29",14],["2026-11-30",5],["2026-12-03",19],["2026-12-04",3],["2026-12-06",14]];
+const MS=[["2026-06-26","ファイル解析の並列化"],["2026-07-08","Python AST の精度改善と夜間改善ループの整備"],["2026-07-15","手続き間（interprocedural）taint 解析"],["2026-07-18","クロスファイル taint 解析"],["2026-07-20","JS・Go・Ruby の AST 解析を追加"],["2026-07-31","C・C#・Rust を追加（AST 10 本）、Juliet C/C++ へ"],["2026-10-22","約 2 か月半の停止後に再開（ファザー・Ruby/PHP クロスファイル）"],["2026-11-26","再現率キャンペーン（1 日 45 コミット）"],["2026-12-03","評価を受けた見直し：README と実装の同期、OWASP Python の退行修正と CI の退行ゲート、Java のメモリ見積もりを実測に合わせる"],["2026-12-06","実 OSS の既知 CVE で Semgrep・Bandit と比較、盲検の適合率測定、誤検出と見逃しの修正"]];
 const cnt=(a,b)=>DAILY.filter(r=>r[0]>=a&&r[0]<b).reduce((s,r)=>s+r[1],0);
 const addd=(s,n)=>new Date(Date.parse(s)+n*864e5).toISOString().slice(0,10);
 document.getElementById("ms").innerHTML="<tr><th>#</th><th>日付</th><th>出来事</th><th>前 14 日のコミット数</th><th>後 14 日のコミット数</th></tr>"+MS.map((m,i)=>{const b=cnt(addd(m[0],-14),m[0]),a=cnt(m[0],addd(m[0],14));const av=Math.round((T1-Date.parse(m[0]))/864e5)+1,part=av<14?`（${av}日分・集計中）`:"";return `<tr><td>${i+1}</td><td>${m[0]}</td><td style="text-align:left">${m[1]}</td><td>${b}</td><td><b>${a}</b>${part}</td></tr>`}).join("");
 const fmt=n=>n.toLocaleString("en-US");
+// Idle stretches: runs of more than 14 days without a commit (taken from DAILY). In the compact view they are cut out.
+const GAPS=(()=>{const ds=DAILY.map(r=>dd(r[0])).sort((a,b)=>a-b),o=[];for(let i=1;i<ds.length;i++){if(ds[i]-ds[i-1]>14)o.push({s:ds[i-1]+1,len:ds[i]-ds[i-1]-1});}return o;})();
+const CUT=GAPS.reduce((a,g)=>a+g.len,0);
+const cmap=d=>d-GAPS.reduce((a,g)=>a+Math.max(0,Math.min(d-g.s,g.len)),0);
+const inGap=d=>GAPS.some(g=>d>=g.s&&d<g.s+g.len);
+const CH={};
 function months(){const o=[];for(let m=5;m<=11;m++){const d=new Date(Date.UTC(2026,m,1));o.push([ (d-T0)/864e5, (m+1)+"月" ]);}return o.filter(x=>x[0]>=0&&x[0]<=SPAN);}
 function chart(id,series,opt){
+  CH[id]={series,opt};
   const el=document.getElementById(id);
-  el.querySelector("svg")?.remove();
+  const b=document.createElement("button");
+  b.type="button";b.className="tg";b.textContent="停止期間を除く";b.setAttribute("aria-pressed","false");
+  b.title="コミットが 14 日以上なかった期間を横軸から省きます";
+  b.addEventListener("click",()=>{const on=b.getAttribute("aria-pressed")!=="true";b.setAttribute("aria-pressed",on);draw(id,on);});
+  el.appendChild(b);
+  const a=document.createElement("button");
+  a.type="button";a.className="tg an-btn";a.textContent="分析";a.setAttribute("aria-pressed","false");a.setAttribute("aria-expanded","false");
+  a.title="このグラフの平均・ペース・最大値などを表示します";
+  a.addEventListener("click",()=>{const on=a.getAttribute("aria-pressed")!=="true";a.setAttribute("aria-pressed",on);a.setAttribute("aria-expanded",on);CH[id].open=on;renderAn(id);});
+  el.appendChild(a);
+  const pn=document.createElement("div");pn.className="an";pn.hidden=true;el.appendChild(pn);
+  draw(id,false);
+}
+function draw(id,compact){
+  CH[id].compact=compact;
+  const {series:all,opt}=CH[id];
+  const el=document.getElementById(id);
+  el.querySelector("svg")?.remove();el.querySelector(".tip")?.remove();
+  const xs=compact?cmap:(d=>d), SP=compact?SPAN-CUT:SPAN;
+  const series=compact?all.map(s=>({...s,pts:s.pts.filter(p=>!inGap(p[0]))})):all;
   const ymax=opt.ymax,ymin=opt.ymin||0;
-  const X=d=>M.l+(W-M.l-M.r)*d/SPAN, Y=v=>Hh-M.b-(Hh-M.b-M.t)*(v-ymin)/(ymax-ymin);
+  const X=d=>M.l+(W-M.l-M.r)*xs(d)/SP, Y=v=>Hh-M.b-(Hh-M.b-M.t)*(v-ymin)/(ymax-ymin);
   let g="";
   for(const t of opt.ticks){g+=`<line x1="${M.l}" x2="${W-M.r}" y1="${Y(t)}" y2="${Y(t)}" stroke="var(--grid)"/><text x="${M.l-6}" y="${Y(t)+4}" text-anchor="end">${opt.tf?opt.tf(t):fmt(t)}</text>`;}
-  for(const [d,l] of months()){g+=`<text x="${X(d)}" y="${Hh-8}" text-anchor="middle">${l}</text>`;}
+  for(const [d,l] of months()){if(compact&&inGap(d))continue;g+=`<text x="${X(d)}" y="${Hh-8}" text-anchor="middle">${l}</text>`;}
+  if(compact)for(const gp of GAPS){const x=M.l+(W-M.l-M.r)*cmap(gp.s)/SP;g+=`<line x1="${x}" x2="${x}" y1="${M.t}" y2="${Hh-M.b}" stroke="var(--muted)" stroke-dasharray="1 4"/><text x="${x}" y="${Hh-M.b-8}" text-anchor="middle" style="fill:var(--muted);stroke:var(--surface);stroke-width:3;paint-order:stroke">⋯ ${Math.round(gp.len)}日省略</text>`;}
   if(opt.marks)MS.forEach((m,i)=>{const x=X(dd(m[0]));g+=`<line x1="${x}" x2="${x}" y1="${M.t+8}" y2="${Hh-M.b}" stroke="var(--line)" stroke-dasharray="2 3"/><text x="${x}" y="${M.t+6}" text-anchor="middle" style="fill:var(--fg);font-size:10px;font-weight:600">${i+1}</text>`;});
   g+=`<line x1="${M.l}" x2="${W-M.r}" y1="${Hh-M.b}" y2="${Hh-M.b}" stroke="var(--line)"/>`;
   const used=[];
@@ -110,11 +154,12 @@ function chart(id,series,opt){
   }
   const svg=`<svg viewBox="0 0 ${W} ${Hh}" role="img" aria-label="${opt.label}">${g}<line id="xh" y1="${M.t}" y2="${Hh-M.b}" stroke="var(--muted)" stroke-dasharray="3 3" style="display:none"/><rect x="${M.l}" y="0" width="${W-M.l-M.r}" height="${Hh-M.b}" fill="transparent" id="hit"/></svg>`;
   el.insertAdjacentHTML("beforeend",svg+`<div class="tip"></div>`);
+  const an=el.querySelector(".an");if(an)el.appendChild(an);
   const svgEl=el.querySelector("svg"),tip=el.querySelector(".tip"),xh=svgEl.querySelector("#xh");
   const alld=[...new Set(series.flatMap(s=>s.pts.map(p=>p[0])))].sort((a,b)=>a-b);
   svgEl.querySelector("#hit").addEventListener("pointermove",e=>{
     const r=svgEl.getBoundingClientRect(),px=(e.clientX-r.left)*W/r.width;
-    const d=SPAN*(px-M.l)/(W-M.l-M.r); let best=alld[0];for(const a of alld)if(Math.abs(a-d)<Math.abs(best-d))best=a;
+    let best=alld[0];for(const a of alld)if(Math.abs(X(a)-px)<Math.abs(X(best)-px))best=a;
     xh.setAttribute("x1",X(best));xh.setAttribute("x2",X(best));xh.style.display="";
     const dt=new Date(T0+best*864e5).toISOString().slice(0,10);
     let h=`<div style="color:var(--fg2)">${dt}</div>`;
@@ -124,6 +169,79 @@ function chart(id,series,opt){
     tip.style.left=left+"px";tip.style.top=(e.clientY-fr.top-10)+"px";
   });
   svgEl.querySelector("#hit").addEventListener("pointerleave",()=>{tip.style.display="none";xh.style.display="none"});
+  renderAn(id);
+}
+
+// ── Analysis panels ────────────────────────────────────────────────────────────
+const DAYS=SPAN+1, ACTIVE=compact=>compact?DAYS-CUT:DAYS;
+const f1=n=>n.toLocaleString("en-US",{maximumFractionDigits:1,minimumFractionDigits:1});
+const f0=n=>Math.round(n).toLocaleString("en-US");
+const dstr=d=>new Date(T0+d*864e5).toISOString().slice(0,10);
+const item=(k,v,sub)=>`<div><dt>${k}</dt><dd>${v}${sub?`<small>${sub}</small>`:""}</dd></div>`;
+function maxWindow(n){let best=0,at=null;for(const r of DAILY){const t=cnt(r[0],addd(r[0],n));if(t>best){best=t;at=r[0];}}return [best,at];}
+function weeklyBars(){
+  const wk=[];for(let w=0;w*7<=SPAN;w++){const a=addd("2026-06-17",w*7),b=addd("2026-06-17",w*7+7);wk.push(cnt(a,b));}
+  const mx=Math.max(...wk),bw=6,gp=1,h=40;
+  const bars=wk.map((v,i)=>`<rect x="${i*(bw+gp)}" y="${h-(h*v/mx)}" width="${bw}" height="${Math.max(v?1:0,h*v/mx)}" fill="var(--s1)"><title>${addd("2026-06-17",i*7)} 週: ${v} コミット</title></rect>`).join("");
+  return `<svg viewBox="0 0 ${wk.length*(bw+gp)} ${h}" preserveAspectRatio="none" style="width:100%;height:56px;margin-top:8px" role="img" aria-label="週ごとのコミット数">${bars}</svg><p>週ごとのコミット数（最大 ${mx} 件/週）。空白の週が停止期間です。</p>`;
+}
+function seriesRows(series,fmtv){
+  const rows=series.map(s=>{
+    const p=s.pts,first=p[0],last=p[p.length-1];
+    let up=null,down=null;
+    for(let i=1;i<p.length;i++){const d=p[i][1]-p[i-1][1];if(d>0&&(!up||d>up.d))up={d,a:p[i-1][0],b:p[i][0]};if(d<0&&(!down||d<down.d))down={d,a:p[i-1][0],b:p[i][0]};}
+    const since=Math.round(SPAN-last[0]);
+    return `<tr><td>${s.name}</td><td>${fmtv(first[1])} → ${fmtv(last[1])}</td><td>${(last[1]-first[1]>=0?"+":"")+fmtv(last[1]-first[1])}</td><td>${p.length}</td><td>${up?"+"+fmtv(up.d)+" "+dstr(up.b).slice(5):"－"}</td><td>${down?fmtv(down.d)+" "+dstr(down.b).slice(5):"なし"}</td><td>${since} 日前</td></tr>`;
+  }).join("");
+  return `<div class="tw"><table><tr><th>系列</th><th>最初 → 最新</th><th>増減</th><th>回数</th><th>最大の上昇</th><th>最大の下落</th><th>最終測定</th></tr>${rows}</table></div>`;
+}
+function analysis(id,compact){
+  const d=ACTIVE(compact),lbl=compact?"停止期間を除く":"全期間",last=H[H.length-1];
+  const idle=GAPS.map(g=>g.len).reduce((a,b)=>Math.max(a,b),0);
+  if(id==="c1"){
+    const total=last[1],adays=DAILY.length,[pk,pka]=maxWindow(14);
+    const top=DAILY.reduce((a,r)=>r[1]>a[1]?r:a,["",0]),rec=cnt(addd("2026-12-06",-13),"2026-12-07");
+    return `<h4>コミットのペース（${lbl}）</h4><dl>`+
+      item("1 日あたりの平均",f1(total/d),`${f0(total)} 件 ÷ ${f0(d)} 日`)+
+      item("全期間 / 停止除く",f1(total/DAYS)+" / "+f1(total/(DAYS-CUT)),"件/日")+
+      item("活動した日","<b>"+adays+"</b> 日",`暦日の ${f0(100*adays/DAYS)}%`)+
+      item("活動日あたりの平均",f1(total/adays),"コミットのあった日だけで割った値")+
+      item("最多の 1 日",top[1]+" 件",top[0])+
+      item("最も忙しい 14 日",pk+" 件",pka+" から")+
+      item("直近 14 日",rec+" 件","12-06 まで")+
+      item("最長の停止",idle+" 日",GAPS.map(g=>dstr(g.s).slice(5)+" から").join(" / "))+
+      `</dl>`+weeklyBars();
+  }
+  if(id==="c2"){
+    const f=H[0],srcR=(last[2]-f[2])/d,tstR=(last[3]-f[3])/d;
+    let best=null;for(let i=1;i<H.length;i++){const dt=dd(H[i][0])-dd(H[i-1][0]);if(dt<=0)continue;const v=(H[i][2]-H[i-1][2])/dt;if(!best||v>best.v)best={v,a:H[i-1][0],b:H[i][0]};}
+    return `<h4>コード量の伸び（${lbl}）</h4><dl>`+
+      item("ソース 1 日あたり","+"+f0(srcR)+" 行",`最初の ${f0(f[2])} 行から ${f0(last[2])} 行`)+
+      item("テスト 1 日あたり","+"+f0(tstR)+" 行",`最初の ${f0(f[3])} 行から ${f0(last[3])} 行`)+
+      item("1 コミットあたりの増加",f0((last[2]-f[2])/(last[1]-f[1]))+" 行","ソース。コミット総数で割った平均")+
+      item("テスト ÷ ソース",f1(100*last[3]/last[2])+"%","開始時 "+f1(100*f[3]/f[2])+"%")+
+      item("最速の伸び",f0(best.v)+" 行/日",best.a+" → "+best.b+"（ソース）")+
+      item("停止中の伸び","+"+f0(H.find(r=>r[0]==="2026-10-21")[2]-H.find(r=>r[0]==="2026-08-12")[2])+" 行","8/12 → 10/21。停止期間でもほぼ増えていません")+
+      `</dl><p>伸びは 2 週ごとの時点値から求めた平均です。コミットの粒度が違うため、行数の多さは作業量や品質の指標にはなりません。</p>`;
+  }
+  if(id==="c3"){
+    const ch=[];for(let i=1;i<H.length;i++)if(H[i][4]!==H[i-1][4])ch.push([H[i][0],H[i][4]-H[i-1][4]]);
+    const added=last[4]-H[0][4];
+    return `<h4>AST アナライザー数（${lbl}）</h4><dl>`+
+      item("現在",last[4]+" 本","最初は "+H[0][4]+" 本")+
+      item("追加した本数","+"+added+" 本",f1(added/d*30)+" 本/30日")+
+      item("最後の増加から","約 "+Math.round(SPAN-dd("2026-08-12"))+" 日","10 本目は 7/29〜8/12 の集計の間に入りました")+
+      `</dl><p>2 週ごとの集計なので、増えた日は ±14 日の幅があります。10 本は 8/12 の集計に初めて現れます。</p>`;
+  }
+  const c=CH[id];
+  return `<h4>測定値の推移</h4>`+seriesRows(c.series,v=>v.toFixed(3))+
+    `<p>測定回数が少ない系列の「最大の上昇」は、前回測定との差です。同じベンチマークで開発した値なので、実世界の精度ではありません。「最終測定」は 12-03 を基準にした経過日数です。</p>`;
+}
+function renderAn(id){
+  const pn=document.getElementById(id).querySelector(".an"),c=CH[id];
+  if(!pn)return;
+  pn.hidden=!c.open;
+  if(c.open)pn.innerHTML=analysis(id,!!c.compact);
 }
 const P=i=>H.map(r=>[dd(r[0]),r[i]]);
 chart("c1",[{name:"コミット",c:"--s1",pts:P(1),dots:true}],{marks:true,ymax:500,ticks:[0,100,200,300,400,500],label:"累積コミット数の推移"});
@@ -133,7 +251,7 @@ const b=(s)=>dd(s);
 chart("c4",[
  {name:"OWASP Java",c:"--s3",dots:true,pts:[[b("2026-07-08"),0.587],[b("2026-07-09"),0.859],[b("2026-07-10"),0.943],[b("2026-12-03"),1.0]]},
  {name:"SecuriBench",c:"--s2",dots:true,pts:[[b("2026-07-24"),0.870],[b("2026-07-28"),0.902],[b("2026-10-29"),0.918]]},
- {name:"Juliet Java",c:"--s1",dots:true,pts:[[b("2026-07-26"),0.595],[b("2026-07-27"),0.760],[b("2026-07-28"),0.752],[b("2026-10-23"),0.770],[b("2026-10-24"),0.817],[b("2026-10-25"),0.866],[b("2026-10-29"),0.966]]}
+ {name:"Juliet Java",c:"--s1",dots:true,pts:[[b("2026-07-26"),0.595],[b("2026-07-27"),0.760],[b("2026-07-28"),0.752],[b("2026-10-23"),0.770],[b("2026-10-24"),0.817],[b("2026-10-25"),0.866],[b("2026-10-29"),0.966],[b("2026-12-06"),0.937]]}
 ],{ymin:0.5,ymax:1.0,ticks:[0.5,0.6,0.7,0.8,0.9,1.0],tf:v=>v.toFixed(1),vf:v=>v.toFixed(3),label:"ベンチマーク精度の推移"});
 chart("c5",[{name:"OWASP Python",c:"--s1",dots:true,pts:[[b("2026-07-10"),0.508],[b("2026-07-13"),0.973],[b("2026-07-16"),0.992],[b("2026-07-22"),0.873],[b("2026-12-03"),1.0]]}],{ymin:0.5,ymax:1.0,ticks:[0.5,0.6,0.7,0.8,0.9,1.0],tf:v=>v.toFixed(1),vf:v=>v.toFixed(3),label:"OWASP Python の Score の推移"});
 document.getElementById("tbl").innerHTML="<tr><th>日付</th><th>コミット</th><th>ソース行</th><th>テスト行</th><th>AST</th></tr>"+
