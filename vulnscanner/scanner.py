@@ -13,7 +13,8 @@ from concurrent.futures.process import BrokenProcessPool
 from dataclasses import dataclass, field
 
 from rich.console import Console as _RichConsole
-from rich.progress import Progress, SpinnerColumn, TextColumn, BarColumn, TaskProgressColumn
+from rich.progress import (Progress, SpinnerColumn, TextColumn, BarColumn, TaskProgressColumn,
+                           TimeElapsedColumn, TimeRemainingColumn)
 
 _progress_console = _RichConsole(stderr=True)
 
@@ -353,7 +354,10 @@ class VulnScanner:
                 _remove_quietly(state_file)
                 raise
         try:
-            contexts, pool_ok = self._build_contexts(all_contents, pool, workers)
+            # The cross-file pre-pass can take minutes on a large Java tree and the file bar does not
+            # exist yet, so show a spinner with the elapsed time instead of printing nothing.
+            with _progress_console.status("Building cross-file context (before the per-file bar)..."):
+                contexts, pool_ok = self._build_contexts(all_contents, pool, workers)
             if not pool_ok and pool is not None:
                 pool.shutdown(wait=False, cancel_futures=True)
                 pool = None
@@ -364,6 +368,8 @@ class VulnScanner:
                 TextColumn("[progress.description]{task.description}"),
                 BarColumn(),
                 TaskProgressColumn(),
+                TimeElapsedColumn(),
+                TimeRemainingColumn(),
                 redirect_stderr=False,
                 console=_progress_console,
             ) as progress:
