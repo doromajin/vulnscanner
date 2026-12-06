@@ -235,5 +235,18 @@
         "hit (httpservlet-path-traversal)"
       ]
     }
+  },
+  "remeasure_2026-12-06_after_468a4a4": {
+    "_doc": "The seven known-CVE repositories that no rule fix was based on, scanned again after commit 468a4a4. Same hit rule.",
+    "result": "identical to the first scan: same finding counts and the same hit or miss for every repository",
+    "counts": {
+      "whoogle": 87,
+      "webapi": 37,
+      "openrefine": 114,
+      "dtale": 79,
+      "jeecg": 435,
+      "llamafactory": 108,
+      "openhab": 120
+    }
   }
 }
