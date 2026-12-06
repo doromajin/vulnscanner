@@ -1,0 +1,325 @@
+{
+ "_doc": "Blind sample on the nine known-CVE checkouts, 2026-12-06. 20 findings per tool drawn with seed 20261206 from VulnScanner HIGH/CRITICAL and Semgrep ERROR/WARNING findings, shuffled, labelled from five lines of code context without seeing the tool or the rule. T=real weakness, H=hardening, F=false positive, U=cannot tell from the snippet (left out of the precision).",
+ "findings": [
+  {
+   "tool": "vulnscanner",
+   "repo": "cve-jeecg",
+   "file": "jeecg-module-system/jeecg-system-biz/src/main/java/org/jeecg/modules/system/controller/SysFormFileController.java",
+   "line": 96,
+   "rule": "AUTH-002",
+   "verdict": "U"
+  },
+  {
+   "tool": "semgrep",
+   "repo": "cve-jeecg",
+   "file": "jeecg-server-cloud/jeecg-visual/jeecg-cloud-xxljob/src/main/java/com/xxl/job/admin/controller/JobInfoController.java",
+   "line": 126,
+   "rule": "unrestricted-request-mapping",
+   "verdict": "H"
+  },
+  {
+   "tool": "vulnscanner",
+   "repo": "cve-octoprint",
+   "file": "src/octoprint/server/api/printer_profiles.py",
+   "line": 116,
+   "rule": "AUTH-001",
+   "verdict": "F"
+  },
+  {
+   "tool": "semgrep",
+   "repo": "cve-openrefine",
+   "file": "main/src/com/google/refine/commands/EngineDependentCommand.java",
+   "line": 77,
+   "rule": "tainted-cmd-from-http-request",
+   "verdict": "F"
+  },
+  {
+   "tool": "vulnscanner",
+   "repo": "cve-jeecg",
+   "file": "jeecg-module-system/jeecg-system-biz/src/main/java/org/jeecg/modules/system/service/impl/ThirdAppWechatEnterpriseServiceImpl.java",
+   "line": 620,
+   "rule": "SEC-001",
+   "verdict": "T"
+  },
+  {
+   "tool": "semgrep",
+   "repo": "cve-openhab",
+   "file": "bundles/org.openhab.ui.habpanel/web/app/settings/settings.widgets.list.html",
+   "line": 45,
+   "rule": "var-in-href",
+   "verdict": "F"
+  },
+  {
+   "tool": "semgrep",
+   "repo": "cve-openhab",
+   "file": "bundles/org.openhab.ui.cometvisu/src/main/java/org/openhab/ui/cometvisu/internal/servlet/CometVisuServlet.java",
+   "line": 204,
+   "rule": "httpservlet-path-traversal",
+   "verdict": "F"
+  },
+  {
+   "tool": "vulnscanner",
+   "repo": "cve-conductor",
+   "file": "rest/src/main/java/com/netflix/conductor/rest/controllers/TaskResource.java",
+   "line": 97,
+   "rule": "AUTH-002",
+   "verdict": "H"
+  },
+  {
+   "tool": "vulnscanner",
+   "repo": "cve-openhab",
+   "file": "bundles/org.openhab.ui.habot/src/main/java/org/openhab/ui/habot/nlp/internal/AnswerFormatter.java",
+   "line": 52,
+   "rule": "JAVA-WEAKRAND-001",
+   "verdict": "F"
+  },
+  {
+   "tool": "semgrep",
+   "repo": "cve-jeecg",
+   "file": "jeecg-server-cloud/jeecg-visual/jeecg-cloud-xxljob/src/main/java/com/xxl/job/admin/controller/JobGroupController.java",
+   "line": 174,
+   "rule": "unrestricted-request-mapping",
+   "verdict": "H"
+  },
+  {
+   "tool": "semgrep",
+   "repo": "cve-jeecg",
+   "file": "jeecg-server-cloud/jeecg-visual/jeecg-cloud-xxljob/src/main/java/com/xxl/job/admin/core/util/CookieUtil.java",
+   "line": 48,
+   "rule": "cookie-missing-secure-flag",
+   "verdict": "H"
+  },
+  {
+   "tool": "vulnscanner",
+   "repo": "cve-jeecg",
+   "file": "jeecg-module-system/jeecg-system-biz/src/main/java/org/jeecg/modules/message/controller/SysMessageController.java",
+   "line": 93,
+   "rule": "AUTH-002",
+   "verdict": "U"
+  },
+  {
+   "tool": "semgrep",
+   "repo": "cve-dtale",
+   "file": "dtale/global_state.py",
+   "line": 788,
+   "rule": "avoid-shelve",
+   "verdict": "H"
+  },
+  {
+   "tool": "semgrep",
+   "repo": "cve-jeecg",
+   "file": "jeecg-server-cloud/jeecg-visual/jeecg-cloud-xxljob/src/main/java/com/xxl/job/admin/controller/JobInfoController.java",
+   "line": 132,
+   "rule": "unrestricted-request-mapping",
+   "verdict": "H"
+  },
+  {
+   "tool": "semgrep",
+   "repo": "cve-jeecg",
+   "file": "jeecg-module-system/jeecg-system-biz/src/main/java/org/jeecg/modules/cas/util/CasServiceUtil.java",
+   "line": 92,
+   "rule": "insecure-trust-manager",
+   "verdict": "T"
+  },
+  {
+   "tool": "vulnscanner",
+   "repo": "cve-jeecg",
+   "file": "jeecg-module-system/jeecg-system-biz/src/main/java/org/jeecg/modules/system/controller/SysDepartPermissionController.java",
+   "line": 121,
+   "rule": "AUTH-002",
+   "verdict": "U"
+  },
+  {
+   "tool": "semgrep",
+   "repo": "cve-openhab",
+   "file": "bundles/org.openhab.ui.habot/docs/_layouts/default.html",
+   "line": 22,
+   "rule": "var-in-href",
+   "verdict": "F"
+  },
+  {
+   "tool": "semgrep",
+   "repo": "cve-jeecg",
+   "file": "jeecg-server-cloud/jeecg-visual/jeecg-cloud-xxljob/src/main/java/com/xxl/job/admin/controller/JobLogController.java",
+   "line": 79,
+   "rule": "unrestricted-request-mapping",
+   "verdict": "H"
+  },
+  {
+   "tool": "semgrep",
+   "repo": "cve-openhab",
+   "file": "bundles/org.openhab.ui.habpanel/web/app/widgets/selection/selection.tpl.html",
+   "line": 10,
+   "rule": "var-in-script-tag",
+   "verdict": "F"
+  },
+  {
+   "tool": "vulnscanner",
+   "repo": "cve-octoprint",
+   "file": "src/octoprint/plugins/softwareupdate/__init__.py",
+   "line": 1401,
+   "rule": "AUTH-001",
+   "verdict": "F"
+  },
+  {
+   "tool": "vulnscanner",
+   "repo": "cve-conductor",
+   "file": "mysql-persistence/src/main/java/com/netflix/conductor/mysql/dao/MySQLExecutionDAO.java",
+   "line": 840,
+   "rule": "JAST-SQL-001",
+   "verdict": "F"
+  },
+  {
+   "tool": "vulnscanner",
+   "repo": "cve-conductor",
+   "file": "cassandra-persistence/src/main/java/com/netflix/conductor/cassandra/dao/CassandraExecutionDAO.java",
+   "line": 534,
+   "rule": "JAST-SQL-001",
+   "verdict": "F"
+  },
+  {
+   "tool": "semgrep",
+   "repo": "cve-openhab",
+   "file": "bundles/org.openhab.ui.habpanel/web/app/widgets/template/template.settings.tpl.html",
+   "line": 77,
+   "rule": "var-in-href",
+   "verdict": "F"
+  },
+  {
+   "tool": "semgrep",
+   "repo": "cve-openhab",
+   "file": "bundles/org.openhab.ui.cometvisu/src/main/java/org/openhab/ui/cometvisu/internal/backend/rest/FsResource.java",
+   "line": 130,
+   "rule": "httpservlet-path-traversal",
+   "verdict": "U"
+  },
+  {
+   "tool": "semgrep",
+   "repo": "cve-octoprint",
+   "file": "src/octoprint/filemanager/storage.py",
+   "line": 1820,
+   "rule": "insecure-hash-algorithm-sha1",
+   "verdict": "H"
+  },
+  {
+   "tool": "vulnscanner",
+   "repo": "cve-conductor",
+   "file": "mysql-persistence/src/main/java/com/netflix/conductor/mysql/dao/MySQLExecutionDAO.java",
+   "line": 667,
+   "rule": "JAST-SQL-001",
+   "verdict": "F"
+  },
+  {
+   "tool": "vulnscanner",
+   "repo": "cve-conductor",
+   "file": "conductor-clients/java/conductor-java-sdk/orkes-client/src/main/java/io/orkes/conductor/client/worker/Workers.java",
+   "line": 51,
+   "rule": "JAST-SQL-001",
+   "verdict": "F"
+  },
+  {
+   "tool": "vulnscanner",
+   "repo": "cve-openhab",
+   "file": "bundles/org.openhab.ui.cometvisu/src/main/java/org/openhab/ui/cometvisu/internal/servlet/CometVisuServlet.java",
+   "line": 204,
+   "rule": "JAST-PATH-001",
+   "verdict": "F"
+  },
+  {
+   "tool": "vulnscanner",
+   "repo": "cve-conductor",
+   "file": "postgres-persistence/src/main/java/com/netflix/conductor/postgres/dao/PostgresMetadataDAO.java",
+   "line": 483,
+   "rule": "JAST-JSONP-001",
+   "verdict": "F"
+  },
+  {
+   "tool": "semgrep",
+   "repo": "cve-jeecg",
+   "file": "jeecg-module-system/jeecg-system-biz/src/main/java/org/jeecg/modules/cas/util/CasServiceUtil.java",
+   "line": 82,
+   "rule": "insecure-trust-manager",
+   "verdict": "T"
+  },
+  {
+   "tool": "semgrep",
+   "repo": "cve-jeecg",
+   "file": "jeecg-server-cloud/jeecg-visual/jeecg-cloud-xxljob/src/main/java/com/xxl/job/admin/controller/IndexController.java",
+   "line": 45,
+   "rule": "unrestricted-request-mapping",
+   "verdict": "H"
+  },
+  {
+   "tool": "semgrep",
+   "repo": "cve-jeecg",
+   "file": "jeecg-server-cloud/jeecg-visual/jeecg-cloud-sentinel/src/main/java/com/alibaba/csp/sentinel/dashboard/controller/SystemController.java",
+   "line": 92,
+   "rule": "unrestricted-request-mapping",
+   "verdict": "F"
+  },
+  {
+   "tool": "vulnscanner",
+   "repo": "cve-openhab",
+   "file": "bundles/org.openhab.ui.basic/web-src/smarthome.js",
+   "line": 2777,
+   "rule": "XSS-001",
+   "verdict": "H"
+  },
+  {
+   "tool": "vulnscanner",
+   "repo": "cve-jeecg",
+   "file": "jeecg-module-system/jeecg-system-biz/src/main/java/org/jeecg/modules/system/controller/SysCommentController.java",
+   "line": 107,
+   "rule": "AUTH-002",
+   "verdict": "U"
+  },
+  {
+   "tool": "vulnscanner",
+   "repo": "cve-jeecg",
+   "file": "jeecg-module-system/jeecg-system-biz/src/main/java/org/jeecg/modules/quartz/service/impl/QuartzJobServiceImpl.java",
+   "line": 179,
+   "rule": "JAST-REFLECT-001",
+   "verdict": "U"
+  },
+  {
+   "tool": "vulnscanner",
+   "repo": "cve-jeecg",
+   "file": "jeecg-module-system/jeecg-system-biz/src/main/java/org/jeecg/modules/system/controller/SysRoleController.java",
+   "line": 169,
+   "rule": "AUTH-002",
+   "verdict": "H"
+  },
+  {
+   "tool": "semgrep",
+   "repo": "cve-conductor",
+   "file": "docker/server/nginx/nginx.conf",
+   "line": 7,
+   "rule": "header-redefinition",
+   "verdict": "F"
+  },
+  {
+   "tool": "vulnscanner",
+   "repo": "cve-whoogle",
+   "file": "requirements.txt",
+   "line": 3,
+   "rule": "DEP-001",
+   "verdict": "F"
+  },
+  {
+   "tool": "semgrep",
+   "repo": "cve-jeecg",
+   "file": "jeecg-server-cloud/jeecg-visual/jeecg-cloud-xxljob/src/main/java/com/xxl/job/admin/controller/IndexController.java",
+   "line": 36,
+   "rule": "unrestricted-request-mapping",
+   "verdict": "F"
+  },
+  {
+   "tool": "vulnscanner",
+   "repo": "cve-jeecg",
+   "file": "jeecg-module-system/jeecg-system-biz/src/main/resources/jeecg/code-template-online/erp/onetomany/java/${bussiPackage}/${entityPackage}/mapper/xml/[1-n]Mapper.xml",
+   "line": 20,
+   "rule": "MYBATIS-001",
+   "verdict": "F"
+  }
+ ]
+}
