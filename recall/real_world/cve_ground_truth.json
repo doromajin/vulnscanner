@@ -99,5 +99,80 @@
     "dtale": 79,
     "jeecg-boot": 435,
     "dataease": 359
+  },
+  "comparison": {
+    "_doc": "Same hunk rule, same checkouts. semgrep 1.188.0 with --config p/security-audit; bandit 1.9.4 (Python only). Counts are all findings of the tool on the repository; hit = a finding in or within 6 lines of a changed hunk.",
+    "whoogle": {
+      "vulnscanner": [
+        87,
+        "hit"
+      ],
+      "semgrep": [
+        36,
+        "hit (avoid-pickle)"
+      ],
+      "bandit": [
+        98,
+        "hit (B301)"
+      ]
+    },
+    "octoprint": {
+      "vulnscanner": [
+        508,
+        "hit in events.py only"
+      ],
+      "semgrep": [
+        35,
+        "hit (subprocess-shell-true)"
+      ],
+      "bandit": [
+        194,
+        "hit (B602)"
+      ]
+    },
+    "webapi": {
+      "vulnscanner": [
+        37,
+        "miss"
+      ],
+      "semgrep": [
+        5,
+        "miss"
+      ]
+    },
+    "openrefine": {
+      "vulnscanner": [
+        114,
+        "hit (JAST-JDBC-URL-001)"
+      ],
+      "semgrep": [
+        25,
+        "miss"
+      ]
+    },
+    "dtale": {
+      "vulnscanner": [
+        79,
+        "miss"
+      ],
+      "semgrep": [
+        23,
+        "miss"
+      ],
+      "bandit": [
+        1179,
+        "miss"
+      ]
+    },
+    "jeecg": {
+      "vulnscanner": [
+        435,
+        "hit for CVE-2022-45207 (MYBATIS-001), miss for CVE-2022-45206"
+      ],
+      "semgrep": [
+        79,
+        "miss"
+      ]
+    }
   }
 }
