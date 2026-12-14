@@ -47,6 +47,7 @@ _FIXTURE_SEGMENTS = frozenset({
     "sample", "samples",
     "dummy",
     "example", "examples",   # demo / tutorial code, not the shipped product
+    ".semgrep",              # semgrep rule tests: samples that are vulnerable on purpose
 })
 
 # File-name patterns that identify test files without a dedicated directory.

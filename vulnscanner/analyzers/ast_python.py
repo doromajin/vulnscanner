@@ -158,12 +158,15 @@ _SECRET_NAME_RE = re.compile(
 )
 
 _NON_SECRET_NAME_RE = re.compile(r"charset|alphabet|prefix|suffix|pattern|format|length|placeholder", re.IGNORECASE)
+# `X_HEADER = "X-Auth"`, `COOKIE_NAME`, `token_type = "bearer"`, `secrets_dir = "/run/secrets"`: the name says the
+# constant names / locates something (a header, a type, a path), it does not hold the credential.
+_NON_SECRET_SUFFIX_RE = re.compile(r"(?:header|cookie|name|type|dir|path|file|url|endpoint)s?$", re.IGNORECASE)
 
 
 def _is_secret_label_value(name: str, value: str) -> bool:
     """`REQUEST_TOKEN = 'request'`, `MODULE_TOKEN = '{module}'`, `TOKEN_PREFIX = 'nbt_'`: constants that
     name a token, not hold one."""
-    if _NON_SECRET_NAME_RE.search(name):
+    if _NON_SECRET_NAME_RE.search(name) or _NON_SECRET_SUFFIX_RE.search(name):
         return True
     if re.fullmatch(r"\{\w+\}|\$\w+|\w+_", value):          # template slot, `$user`, `nbt_`
         return True
@@ -2219,6 +2222,13 @@ class _VulnVisitor(ast.NodeVisitor):
                 return
             taint = _taint_of(node.args[0], self._assignments, self._class_attrs)
             if taint.status == TaintStatus.CLEAN:
+                return
+            # `Template(path.read_text())`: a template file of the project; only request-derived content is a risk
+            if (taint.status != TaintStatus.TAINTED and isinstance(node.args[0], ast.Call)
+                    and isinstance(node.args[0].func, ast.Attribute)
+                    and node.args[0].func.attr in ("read_text", "read_bytes")
+                    and _taint_of(node.args[0].func.value, self._assignments,
+                                  self._class_attrs).status != TaintStatus.TAINTED):
                 return
             sev = Severity.CRITICAL if taint.status == TaintStatus.TAINTED else Severity.HIGH
             self._add(node, VulnType.SSTI, sev, "AST-SSTI-003",
