@@ -59,6 +59,8 @@ _TEST_FILENAME_RE = re.compile(
     r"|\.test\.[jt]sx?$"                     # JS/TS        *.test.js/ts
     r"|\.spec\.[jt]sx?$"                     # JS/TS        *.spec.js/ts
     r"|(?:^|[\\/])(?:cypress|playwright|jest|vitest|karma|wdio|protractor)\.conf(?:ig)?\.[jt]s$"  # JS/TS test-runner config
+    r"|(?:^|[\\/])(?:settings|config|configuration)_(?:test|testing)\.py$"  # Django/Python settings_test.py, configuration_testing.py
+    r"|[\\/]settings[\\/]test(?:ing)?\.py$"  # Django       settings/test.py
     r"|_spec\.rb$"                           # Ruby         foo_spec.rb
     r"|_test\.(?:go|rb|c|cc|cpp|cxx)$"       # Go / minitest / C/C++ foo_test.go, foo_test.cc
     r"|(?-i:[a-z0-9_]Tests?\.(?:java|kt|groovy|cs)$)"  # JUnit / xUnit UserTests.cs

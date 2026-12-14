@@ -5519,10 +5519,13 @@ class JavaASTAnalyzer(BaseAnalyzer):
             _tainted_intents: set[str] = set()
 
             # Intent mutation: intent.setData(tainted), intent.setAction(tainted), etc.
+            # `setData` / `setPackage` are ordinary setter names; without an android.* import the
+            # receiver cannot be an Intent (a DTO's `list.setData(rows)` is not Intent injection).
+            _uses_android = re.search(r"\bandroidx?\.", content) is not None
             for _, node in tree.filter(jt.MethodInvocation):
                 if _node_line(node) in dead_lines:
                     continue
-                if node.member not in _INTENT_MUTATORS:
+                if node.member not in _INTENT_MUTATORS or not _uses_android:
                     continue
                 _et = _eff_tainted(node)
                 if any(_is_tainted(a, _et) for a in (node.arguments or [])):

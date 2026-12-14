@@ -143,6 +143,52 @@ def _filter_ruby_interpolation(file_path: str, content: str, findings: list[Find
     return kept
 
 
+_SQL_CALL_RE = re.compile(r'(?:execute|query)\s*\(', re.IGNORECASE)
+
+
+def _first_argument(lines: list[str], lineno: int) -> str | None:
+    """Text of the first argument of the `execute(` / `query(` call on `lineno`, with string
+    literals reduced to `S` (None: the call or its end is not found within a few lines)."""
+    text = "\n".join(lines[lineno - 1:lineno + 11])
+    m = _SQL_CALL_RE.search(text)
+    if not m:
+        return None
+    out: list[str] = []
+    depth, i, n = 0, m.end(), len(text)
+    while i < n:
+        c = text[i]
+        if c in "\"'`":
+            j = i + 1
+            while j < n and text[j] != c:
+                j += 2 if text[j] == "\\" else 1
+            if j >= n:
+                return None
+            if c == "`" and "${" in text[i:j]:
+                out.append("X")  # a template literal with interpolation is not constant
+            else:
+                out.append("S")
+            i = j + 1
+            continue
+        if c in "([{":
+            depth += 1
+        elif c in ")]}":
+            if depth == 0:
+                return "".join(out)
+            depth -= 1
+        elif c == "," and depth == 0:
+            return "".join(out)
+        out.append(c)
+        i += 1
+    return None
+
+
+def _is_constant_sql_argument(lines: list[str], lineno: int) -> bool:
+    """True when the first argument is only string literals joined by `+` (a long query split
+    over lines, or a `+` inside the SQL text itself), so no value can be spliced into it."""
+    arg = _first_argument(lines, lineno)
+    return arg is not None and "S" in arg and re.fullmatch(r"[\sS+]*", arg) is not None
+
+
 class SQLInjectionAnalyzer(BaseAnalyzer):
     # .py is handled by PythonASTAnalyzer with higher precision
     supported_extensions = (".php", ".js", ".ts", ".java", ".rb")
@@ -158,6 +204,10 @@ class SQLInjectionAnalyzer(BaseAnalyzer):
             # A builder method named raw() in a file that never touches JDBC / JPA is not SQL.
             rules = [r for r in _RULES if r[0] != "SQL-005"]
         findings = self._scan_lines(file_path, content, repo_url, rules, guard=_GUARD)
+        if findings and not file_path.endswith(".rb"):
+            src_lines = content.splitlines()
+            findings = [f for f in findings
+                        if f.rule_id != "SQL-001" or not _is_constant_sql_argument(src_lines, f.line_number)]
         if file_path.endswith(".rb") and findings:
             findings = _filter_ruby_interpolation(file_path, content, findings)
         return findings

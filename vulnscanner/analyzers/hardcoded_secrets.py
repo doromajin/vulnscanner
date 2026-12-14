@@ -313,11 +313,19 @@ _NAME_WORD_VALUES = frozenset({
 })
 
 
+_NAMED_PASSWORD_VALUE_RE = re.compile(
+    r'(\w*(?:password|passwd|pwd)\w*)\s*(?::[^=]*)?=\s*["\']([^"\']{4,})["\']', re.IGNORECASE)
+
+
 def _is_name_word_value(line: str) -> bool:
     m = _ANY_PASSWORD_VALUE_RE.search(line)
     if not m:
         return False
-    return re.sub(r"[-_.\s]", "", m.group(1)).lower() in _NAME_WORD_VALUES
+    if re.sub(r"[-_.\s]", "", m.group(1)).lower() in _NAME_WORD_VALUES:
+        return True
+    # `EMAIL_ADMIN_PASSWORD = "EMAIL_ADMIN_PASSWORD"`: a message / template key whose value is its own name.
+    n = _NAMED_PASSWORD_VALUE_RE.search(line)
+    return bool(n) and re.sub(r"[-_.\s]", "", n.group(1)).lower() == re.sub(r"[-_.\s]", "", n.group(2)).lower()
 
 
 # SEC-015 / SEC-016: credential constants in Go, Rust, C# and Ruby, whose declaration syntax the
