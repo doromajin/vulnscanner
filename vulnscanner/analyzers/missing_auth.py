@@ -15,6 +15,12 @@ import re
 
 from vulnscanner.analyzers.base import BaseAnalyzer
 from vulnscanner.analyzers.csrf import _SESSION_USE_RE
+from vulnscanner.analyzers.missing_auth_deps import (
+    authenticated_router_vars,
+    class_is_authenticated,
+    has_auth_dependency,
+    module_depends_on,
+)
 from vulnscanner.models import Finding, Severity, VulnType
 
 _MA = VulnType.MISSING_AUTHORIZATION
@@ -30,6 +36,9 @@ _PUBLIC_PATH_RE = re.compile(
     r'|public|open|static|assets|favicon|robots)',
     re.IGNORECASE,
 )
+
+# The OAuth2 password-flow endpoint is `/token` itself (`/device/token` or `/api-tokens` are not it).
+_PUBLIC_TOKEN_ROUTE_RE = re.compile(r'''\(\s*f?["']/token(?![\w-])''')
 
 # Function / method names that are clearly public
 _PUBLIC_FUNC_RE = re.compile(
@@ -160,7 +169,7 @@ _JAVA_GUARD_RE = re.compile(
 # security configuration class protects every endpoint that is not explicitly opened with permitAll().
 _SPRING_SEC_CFG_RE = re.compile(r"@EnableWebSecurity|SecurityFilterChain|WebSecurityConfigurerAdapter")
 _SPRING_ANY_REQUEST_AUTH_RE = re.compile(
-    r"\.anyRequest\(\)\s*\.\s*(?:authenticated\s*\(|hasAnyRole\s*\(|hasRole\s*\(|hasAuthority\s*\(|hasAnyAuthority\s*\()"
+    r"\.anyRequest\(\)\s*\.\s*(?:authenticated\s*\(|hasAnyRole\s*\(|hasRole\s*\(|hasAuthority\s*\(|hasAnyAuthority\s*\(|access\s*\((?![^)]*permitAll))"
 )
 _JAVA_SRC_MARK = "/src/main/java/"
 
@@ -179,11 +188,25 @@ def _spring_project_requires_auth(root: str) -> bool:
                         text = fh.read(200_000)
                 except OSError:
                     continue
+                text = re.sub(r"/\*.*?\*/|//[^\n]*", "", text, flags=re.DOTALL)
                 if _SPRING_SEC_CFG_RE.search(text) and _SPRING_ANY_REQUEST_AUTH_RE.search(text):
                     return True
     except OSError:
         return False
     return False
+
+
+def _sibling_module_requires_auth(root: str) -> bool:
+    """Multi-module build: the security configuration sits in another module (`mall-security`) that this
+    module's pom.xml / build.gradle depends on."""
+    parent = os.path.dirname(root.rstrip("/"))
+    try:
+        siblings = [d for d in os.listdir(parent) if os.path.join(parent, d) != root]
+    except OSError:
+        return False
+    return any(os.path.isdir(os.path.join(parent, d, "src")) and module_depends_on(root, d)
+               and _spring_project_requires_auth(os.path.join(parent, d).replace("\\", "/"))
+               for d in siblings)
 
 
 def _project_root_of(file_path: str, repo_url: str = "") -> str:
@@ -221,6 +244,9 @@ class MissingAuthAnalyzer(BaseAnalyzer):
     def _analyze_python(self, file_path: str, content: str, repo_url: str) -> list[Finding]:
         lines = content.splitlines()
         findings: list[Finding] = []
+        root = repo_url if repo_url and os.path.isdir(repo_url) else ""
+        self._auth_routers = authenticated_router_vars(content, root)
+        self._py_root = root
 
         # Forward scan with decorator-block accumulation.
         # paren_depth tracks multi-line decorators:
@@ -276,6 +302,17 @@ class MissingAuthAnalyzer(BaseAnalyzer):
         return findings
 
     @staticmethod
+    def _py_signature(lines: list[str], func_idx: int) -> str:
+        """The `def name(...)` header, which may span several lines."""
+        out, depth = [], 0
+        for ln in lines[func_idx: func_idx + 40]:
+            out.append(ln)
+            depth += ln.count("(") - ln.count(")")
+            if depth <= 0:
+                break
+        return chr(10).join(out)
+
+    @staticmethod
     def _py_func_body(lines: list[str], func_idx: int, func_indent: int) -> str:
         """Source of the function starting at *func_idx* (up to the next line at or below its indent)."""
         out = [lines[func_idx]]
@@ -327,11 +364,18 @@ class MissingAuthAnalyzer(BaseAnalyzer):
         # ---- Auth decorator present? ----
         if _PY_AUTH_DEC_RE.search(dec_text):
             return None
+        # FastAPI: `Depends(get_current_user)` in the signature or the decorator's dependencies=[...],
+        # or a router that applies an authentication dependency to every route.
+        if has_auth_dependency(dec_text) or has_auth_dependency(self._py_signature(lines, func_idx)):
+            return None
+        rv = re.match(r'@\s*(\w+)\.', dec_text)
+        if rv and rv.group(1) in getattr(self, "_auth_routers", ()):
+            return None
 
         # ---- Allow-lists ----
         if _PUBLIC_FUNC_RE.match(func_name):
             return None
-        if _PUBLIC_PATH_RE.search(dec_text):
+        if _PUBLIC_PATH_RE.search(dec_text) or _PUBLIC_TOKEN_ROUTE_RE.search(dec_text):
             return None
 
         # ---- Class-level auth? (method inside LoginRequiredMixin class) ----
@@ -343,6 +387,8 @@ class MissingAuthAnalyzer(BaseAnalyzer):
                     # Found the enclosing class definition
                     if _PY_CLASS_MIXIN_RE.search(kline):
                         return None  # protected by mixin
+                    if class_is_authenticated(kline, getattr(self, "_py_root", "")):
+                        return None  # a base class declares `user = Depends(get_current_user)`
                     # Also check for @permission_classes / auth decorator on the class
                     # (it appears 1-3 lines above the class keyword)
                     for m in range(max(0, k - 3), k):
@@ -386,7 +432,7 @@ class MissingAuthAnalyzer(BaseAnalyzer):
         lines = content.splitlines()
         findings: list[Finding] = []
         root = _project_root_of(file_path, repo_url)
-        project_auth = bool(root) and _spring_project_requires_auth(root)
+        project_auth = bool(root) and (_spring_project_requires_auth(root) or _sibling_module_requires_auth(root))
 
         for i, line in enumerate(lines):
             lineno = i + 1
