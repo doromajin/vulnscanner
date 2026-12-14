@@ -193,7 +193,8 @@ class DependencyAnalyzer(BaseAnalyzer):
             if reason:
                 findings.append(Finding(
                     vuln_type=VulnType.VULNERABLE_DEPENDENCY,
-                    severity=Severity.CRITICAL,
+                    # composer.lock `platform` is the project's minimum PHP requirement, not the runtime
+                    severity=Severity.LOW if filename == "composer.lock" else Severity.CRITICAL,
                     file_path=file_path,
                     line_number=lineno,
                     line_content=ver_str,

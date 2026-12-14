@@ -106,6 +106,11 @@ _GUARD = re.compile(
 )
 
 
+# `exec(*([$0] + ARGV))`: a daemon re-executing itself, built only from the process's own name and arguments.
+_RUBY_SELF_EXEC_RE = re.compile(
+    r'(?<![\w.])exec\s*\(\s*\*?\s*\(?\s*\[?\s*(?:\$0|\$PROGRAM_NAME|__FILE__|Gem\.ruby|RbConfig\.ruby)\b')
+
+
 class CommandInjectionAnalyzer(BaseAnalyzer):
     # .py is handled by PythonASTAnalyzer with higher precision
     supported_extensions = (".php", ".js", ".ts", ".java", ".rb", ".sh")
@@ -113,6 +118,9 @@ class CommandInjectionAnalyzer(BaseAnalyzer):
     def analyze(self, file_path: str, content: str, repo_url: str = "") -> list[Finding]:
         findings = self._scan_lines(file_path, content, repo_url, _RULES, guard=_GUARD)
         findings = [f for f in findings if f.rule_id != "CMD-004" or _call_outside_string(f.line_content)]
+        if file_path.endswith(".rb"):
+            findings = [f for f in findings
+                        if f.rule_id != "CMD-004" or not _RUBY_SELF_EXEC_RE.search(f.line_content)]
         if file_path.endswith(".java"):
             findings = [f for f in findings
                         if f.rule_id != "CMD-004" or not _JAVA_EVAL_DECL_RE.match(f.line_content)]

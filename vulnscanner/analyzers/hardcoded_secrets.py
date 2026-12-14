@@ -568,7 +568,7 @@ class HardcodedSecretsAnalyzer(BaseAnalyzer):
                     continue
                 if rule_id == "SEC-001" and _is_sql_fragment_with_interpolation(line):
                     continue
-                if rule_id == "SEC-005" and not _pem_has_body(lines, lineno - 1):
+                if rule_id in ("SEC-005", "SEC-009") and not _pem_has_body(lines, lineno - 1):
                     continue
                 key = (rule_id, lineno)
                 if key in seen:

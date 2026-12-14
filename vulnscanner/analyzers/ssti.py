@@ -107,6 +107,29 @@ def _is_dom_template_compile(line: str, lines: list[str], lineno: int) -> bool:
     return bool(m)
 
 
+_ERB_ARG_RE = re.compile(r'ERB\.new\s*\(\s*([^,)]+)')
+# `File.read(x)` and capistrano's `capture("cat path")`: both read a file of the project / its own server.
+_FILE_READ_RE = re.compile(
+    r'\b(?:File|IO|Pathname)\b[^\n]*\.(?:read|binread)\b'
+    r'|\bcapture\s*\(\s*[\x22\x27]cat\s')
+
+
+def _erb_template_from_file(line: str, content: str) -> bool:
+    """`ERB.new(File.read(path))` / `ERB.new(cfg)` with `cfg = File.read(...)`: a template that ships with the
+    project (deploy config, generators), not request data."""
+    m = _ERB_ARG_RE.search(line)
+    if not m:
+        return False
+    arg = m.group(1).strip()
+    if _FILE_READ_RE.search(arg):
+        return True
+    if re.fullmatch(r'@?\w+', arg):
+        assign = re.compile(r'^\s*' + re.escape(arg) + r'\s*=(?!=)(\s*.*)$', re.MULTILINE)
+        values = [m.group(1) for m in assign.finditer(content)]
+        return bool(values) and all(_FILE_READ_RE.search(v) for v in values)
+    return False
+
+
 class SSTIAnalyzer(BaseAnalyzer):
     supported_extensions = (".py", ".php", ".rb", ".js", ".ts")
 
@@ -130,6 +153,9 @@ class SSTIAnalyzer(BaseAnalyzer):
                 if not (f.rule_id == "SSTI-007"
                         and _is_dom_template_compile(f.line_content, src_lines, f.line_number))
             ]
+        if any(f.rule_id == "SSTI-005" for f in findings):
+            findings = [f for f in findings
+                        if not (f.rule_id == "SSTI-005" and _erb_template_from_file(f.line_content, content))]
         if findings and _TWIG_SANDBOX_ON.search(content):
             findings = [f for f in findings if f.rule_id != "SSTI-003"]
         return findings
