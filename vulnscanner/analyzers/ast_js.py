@@ -60,6 +60,7 @@ except Exception:
 
 from vulnscanner.analyzers.db_receiver import file_loads_db_library, receiver_looks_like_db
 from vulnscanner.analyzers.base import BaseAnalyzer
+from vulnscanner.analyzers.redos_shapes import is_delimited_repetition
 from vulnscanner.models import Finding, Severity, VulnType
 
 _JS_AST_EXTS = (".js", ".jsx", ".mjs", ".cjs")
@@ -1105,12 +1106,13 @@ def _is_redos_pattern(pattern_src: str) -> str | None:
     Checks nested quantifiers (highest confidence) and ambiguous alternation.
     Returns the matched snippet so the finding description is concrete.
     """
-    m = _REDOS_NESTED.search(pattern_src)
-    if m:
+    for m in _REDOS_NESTED.finditer(pattern_src):
         # Skip safe tokenizer patterns like (?:"[^"]*"|[^\\s"])+ where alternation
-        # branches have mutually exclusive first characters (no ambiguous backtracking).
-        if not _is_safe_alternation_group(m.group()):
-            return f"nested quantifier: {m.group()!r}"
+        # branches have mutually exclusive first characters (no ambiguous backtracking),
+        # and `(X+\.)+` where a literal that X cannot match delimits every iteration.
+        if _is_safe_alternation_group(m.group()) or is_delimited_repetition(m.group()):
+            continue
+        return f"nested quantifier: {m.group()!r}"
 
     m = _REDOS_ALTERNATION.search(pattern_src)
     if m:

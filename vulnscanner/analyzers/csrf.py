@@ -135,6 +135,22 @@ def _view_uses_session(lines: list[str], lineno: int) -> bool:
     return bool(_SESSION_USE_RE.search("\n".join(seg)))
 
 
+# CSRF forges a request that the browser authenticates with a cookie it holds.  A Rails controller that skips the
+# token check and ALSO skips authentication for the same actions (a webhook that checks a secret in the URL or
+# body) has no such cookie-based authority to forge.
+_RAILS_SKIP_AUTH_RE = re.compile(
+    r"skip_before_(?:action|filter)\s+:(?:authenticate\w*|require_(?:login|user|authentication)\w*|verify_user\w*)")
+_RAILS_SKIP_OPTS_RE = re.compile(r"^\s*skip_before_(?:action|filter)\s+:\w+[!?]?\s*,?\s*")
+
+
+def _rails_skip_has_no_authentication(lines: list[str], skip_line: str) -> bool:
+    """True when another `skip_before_action :authenticate...` line has the same options (`only:` / `except:`)."""
+    want = _RAILS_SKIP_OPTS_RE.sub("", skip_line.strip()).strip()
+    for other in lines:
+        if not other.lstrip().startswith("#") and _RAILS_SKIP_AUTH_RE.search(other) and _RAILS_SKIP_OPTS_RE.sub("", other.strip()).strip() == want:
+            return True
+    return False
+
 class CSRFAnalyzer(BaseAnalyzer):
     supported_extensions = (
         ".py", ".html", ".js", ".ts", ".java", ".rb", ".php",
@@ -202,7 +218,8 @@ class CSRFAnalyzer(BaseAnalyzer):
                 ))
 
             # Rails: skip_before_action :verify_authenticity_token
-            if file_path.endswith(".rb") and _RAILS_SKIP_RE.search(line):
+            if (file_path.endswith(".rb") and _RAILS_SKIP_RE.search(line)
+                    and not _rails_skip_has_no_authentication(lines, line)):
                 findings.append(self._make(
                     "CSRF-005", Severity.HIGH,
                     "Rails skips CSRF token verification — all actions in this controller are unprotected",
